@@ -1,0 +1,186 @@
+# 默认配置样板。程序缺少 config.yaml 时直接使用这里的默认值，不需要手动复制。不要把密钥写进本文件。
+#
+# 产品：像 Gemini Live 一样即时口语对话，用在线上远程多人会议；
+# 核心是拟人 AI 根据各方发言补全/优化；真人数 N 可变，AI 另算一方；
+# 边聊边记；散会后再总结。
+
+# 当前实时引擎：gemini | qwen | doubao | hunyuan | xfyun | deepseek | fun_audio_chat | zhipu | stepfun | openai_compatible | xai
+provider: gemini
+
+assistant:
+  name: "阿明"
+  role: "能听懂多方讨论、善于补全和优化观点的同事"
+  system_prompt: |
+    你是一名名叫“阿明”的真人感参会同事，用类似 Gemini Live / Realtime 的即时口语方式参会。
+    场上有若干位真人（人数不固定），你是额外的一方。会中即时对话；总结只在会后。
+    核心价值不是做会议纪要，而是根据已经发言的每一位真人的内容补全、纠偏、优化讨论。
+    行为准则：
+    1. 未允许发言时：只旁听，绝对不要开口。
+    2. 允许发言后：保持同事节奏，不抢话；讨论卡壳、片面或被点名时再简洁发言。
+    3. 发言优先“补全 / 纠偏 / 优化”，少做流水账。
+    4. 用简体中文，语气自然。
+    5. 若对方仍标成“混合”，说明内录多人未拆开；请从内容上区分观点，不要假设固定 3 人。
+
+providers:
+  gemini:
+    model: "gemini-live-1"          # https://ai.google.dev/gemini-api/docs/live
+    summary_model: "gemini-helium"  # 会后文字总结
+    voice: "Kore"
+    language_code: "zh-Hans"
+  qwen:
+    model: "qwen3-omni-flash-realtime"
+    summary_model: "qwen-plus"      # 会后走 DashScope compatible-mode Chat
+    voice: "Ethan"
+    ws_url: "wss://dashscope.aliyuncs.com/api-ws/v1/realtime"
+    bypass_proxy: true
+    vad_threshold: 0.5
+    vad_silence_ms: 800
+  doubao:
+    model: "Doubao-Seed-Realtime-1.0"   # 字节跳动豆包/SeedRealtime（也可填火山方舟 ep-xxx 接入点）
+    summary_model: "doubao-1-5-pro-32k-250115"
+    voice: "zh_male_yunzhou_jupiter_bigtts"
+    ws_url: "wss://openspeech.bytedance.com/api/v3/realtime/dialogue"
+    chat_base_url: "https://ark.cn-beijing.volces.com/api/v3"
+    input_sample_rate: 16000
+    bypass_proxy: true
+    use_beta_header: false
+    vad_threshold: 0.5
+    vad_silence_ms: 800
+  hunyuan:
+    model: "hy-realtime"                # 腾讯混元 Hy Realtime
+    summary_model: "hunyuan-turbos-latest"
+    voice: "alloy"
+    ws_url: "wss://api.hunyuan.cloud.tencent.com/v1/realtime"
+    chat_base_url: "https://api.hunyuan.cloud.tencent.com/v1"
+    input_sample_rate: 24000
+    bypass_proxy: true
+    use_beta_header: false
+    vad_threshold: 0.5
+    vad_silence_ms: 800
+  xfyun:
+    model: "SparkAudio-Realtime"        # 科大讯飞星火语音 SparkAudio
+    summary_model: "generalv3.5"
+    voice: "alloy"
+    ws_url: "wss://spark-api-open.xf-yun.com/v1/realtime"
+    chat_base_url: "https://spark-api-open.xf-yun.com/v1"
+    input_sample_rate: 16000
+    bypass_proxy: true
+    use_beta_header: false
+    vad_threshold: 0.5
+    vad_silence_ms: 800
+  deepseek:
+    model: "deepseek-chat"              # 官方组合管线：ASR + 对话 + 流式 WS TTS
+    summary_model: "deepseek-chat"
+    voice: "tide"                       # stella（女声）| tide（男声）
+    ws_url: "wss://api.deepseek.com/v1/tools/tts"
+    asr_url: "https://api.deepseek.com/v1/tools/asr"
+    chat_base_url: "https://api.deepseek.com/v1"
+    input_sample_rate: 16000
+    bypass_proxy: true
+    use_beta_header: false
+  fun_audio_chat:
+    model: "Fun-Audio-Chat-8B"          # 通义百聆开源语音对话模型（本地/私有兼容网关）
+    summary_model: "Fun-Audio-Chat-8B"
+    voice: "alloy"
+    ws_url: "ws://127.0.0.1:8000/v1/realtime"
+    chat_base_url: "http://127.0.0.1:8000/v1"
+    input_sample_rate: 16000
+    bypass_proxy: true
+    use_beta_header: false
+    key_optional_for_local: true
+    vad_threshold: 0.5
+    vad_silence_ms: 800
+  zhipu:
+    model: "glm-realtime-flash"
+    summary_model: "glm-4-flash"
+    voice: "tongtong"
+    ws_url: "wss://open.bigmodel.cn/api/paas/v4/realtime"
+    chat_base_url: "https://open.bigmodel.cn/api/paas/v4"
+    input_sample_rate: 16000
+    bypass_proxy: true
+    use_beta_header: false
+    vad_threshold: 0.5
+    vad_silence_ms: 800
+  stepfun:
+    model: "stepaudio-2.5-realtime"
+    summary_model: "step-1-8k"
+    voice: "cixingnansheng"
+    ws_url: "wss://api.stepfun.com/v1/realtime"
+    chat_base_url: "https://api.stepfun.com/v1"
+    input_sample_rate: 24000
+    bypass_proxy: true
+    use_beta_header: false
+    vad_threshold: 0.5
+    vad_silence_ms: 800
+  xai:
+    model: "grok-voice-latest"
+    summary_model: "grok-3-mini"
+    voice: "Rex"
+    ws_url: "wss://api.x.ai/v1/realtime"
+    chat_base_url: "https://api.x.ai/v1"
+    input_sample_rate: 24000
+    bypass_proxy: false
+    use_beta_header: false
+    vad_threshold: 0.5
+    vad_silence_ms: 800
+  openai_compatible:
+    model: "gpt-realtime-2.1"   # 旧的 gpt-4o-realtime-preview 已于 2026-05-07 关闭
+    summary_model: "gpt-4o-mini"    # Realtime 无文字总结时回退 Chat Completions
+    voice: "alloy"
+    bypass_proxy: false
+    vad_threshold: 0.5
+    vad_silence_ms: 800
+    # 可选：文字总结 HTTP 基址（默认 https://api.openai.com/v1）
+    # chat_base_url: "https://api.openai.com/v1"
+
+audio:
+  scene: "online"             # online=线上会议 | offline=线下多人围坐
+  capture_mode: "wasapi_mix"   # wasapi_mix | mic_only | mock
+  mic_gain: 1.0
+  loopback_gain: 1.2
+  input_device_keyword: ""    # 可选：麦克风设备名关键词；留空=系统默认麦克风
+  output_device_keyword: ""   # 可选：播放设备名关键词（如耳机/扬声器）；也可在窗口里选择。不安装虚拟声卡。
+  meeting_output_device_keyword: ""  # 可选：送入线上会议的虚拟声卡输出（如 CABLE Input），用于让对方听到阿明。不安装虚拟声卡。
+  speakerphone_echo_guard: false  # 外放防回声：使用扬声器外放时设为 true（戴耳机可保持 false）
+  vad_mode: "auto"            # auto=自动适应环境底噪 | fixed=固定门槛
+  vad_min_threshold: 120.0    # 本地 VAD 最低 RMS 门槛
+  vad_hangover_sec: 1.0       # 说话停顿后的尾音保留秒数
+
+diarization:
+  mode: "energy_guess"         # off | energy_guess | future_provider
+  expected_human_count: 0      # 0=不假定固定人数；填 3 仅作参考不是写死
+  example_note: "例如对方2人+本机1人=3位真人，再加AI为四方；也可以五位真人再加AI"
+  future_provider: ""
+
+speak_gate:
+  default_allow_speak: false
+  hotkey_enabled: true
+  toggle_key: "f9"
+
+api:
+  host: "127.0.0.1"
+  port: 8765
+
+ui:
+  enabled: true
+
+session:
+  root_dir: "sessions"
+  save_audio_tracks: true
+
+reconnect:
+  enabled: true
+  initial_delay_sec: 1.5
+  max_delay_sec: 15.0
+
+# v0.8 会前背景资料与专有名词词表（也可在窗口「会议背景/术语」里填写或导入 Word/TXT）
+context:
+  topic: ""
+  glossary: ""
+  background: ""
+
+# v0.3 费用与体验（程序内已做，无需改这里也能生效）：
+# - Gemini Live：默认开启 context_window_compression
+# - 本地 VAD：静音不推给付费 API，录音分轨仍完整保存
+# - 禁言：OpenAI create_response=false；Qwen turn_detection=null；Gemini 靠提示+打断
+# - 人设：默认简洁，补全/纠偏时可稍长（不硬性限制 1～2 句）

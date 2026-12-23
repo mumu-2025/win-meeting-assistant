@@ -1,0 +1,1457 @@
+{
+ "tops": [
+  {
+   "spec": "google-genai",
+   "dist": "google-genai",
+   "module": "google.genai",
+   "min": "1.0.0",
+   "desc": "Google Gemini 实时对话和总结",
+   "closure": [
+    "annotated-types",
+    "anyio",
+    "certifi",
+    "cffi",
+    "charset-normalizer",
+    "cryptography",
+    "distro",
+    "google-auth",
+    "google-genai",
+    "h11",
+    "httpcore2",
+    "httpx2",
+    "idna",
+    "pyasn1",
+    "pyasn1-modules",
+    "pycparser",
+    "pydantic",
+    "pydantic-core",
+    "requests",
+    "sniffio",
+    "tenacity",
+    "truststore",
+    "typing-extensions",
+    "typing-inspection",
+    "urllib3",
+    "websockets"
+   ],
+   "total": {
+    "3.10": 9889147,
+    "3.11": 10466890,
+    "3.12": 10467572,
+    "3.13": 10465217,
+    "3.14": 10482716
+   }
+  },
+  {
+   "spec": "websockets",
+   "dist": "websockets",
+   "module": "websockets",
+   "min": "13.0",
+   "desc": "实时语音网络连接",
+   "closure": [
+    "websockets"
+   ],
+   "total": {
+    "3.10": 180239,
+    "3.11": 219556,
+    "3.12": 219561,
+    "3.13": 219560,
+    "3.14": 219137
+   }
+  },
+  {
+   "spec": "fastapi",
+   "dist": "fastapi",
+   "module": "fastapi",
+   "min": "0.115.0",
+   "desc": "本机程序接口",
+   "closure": [
+    "annotated-doc",
+    "annotated-types",
+    "anyio",
+    "fastapi",
+    "idna",
+    "opentelemetry-api",
+    "pydantic",
+    "pydantic-core",
+    "starlette",
+    "typing-extensions",
+    "typing-inspection"
+   ],
+   "total": {
+    "3.10": 3351255,
+    "3.11": 3363841,
+    "3.12": 3362102,
+    "3.13": 3360659,
+    "3.14": 3371407
+   }
+  },
+  {
+   "spec": "uvicorn",
+   "dist": "uvicorn",
+   "module": "uvicorn",
+   "min": "0.30.0",
+   "desc": "运行本机程序接口",
+   "closure": [
+    "click",
+    "h11",
+    "uvicorn"
+   ],
+   "total": {
+    "3.10": 251105,
+    "3.11": 253281,
+    "3.12": 253281,
+    "3.13": 253281,
+    "3.14": 253281
+   }
+  },
+  {
+   "spec": "numpy",
+   "dist": "numpy",
+   "module": "numpy",
+   "min": "1.26.0",
+   "desc": "音频数据处理",
+   "closure": [
+    "numpy"
+   ],
+   "total": {
+    "3.10": 12904620,
+    "3.11": 12608406,
+    "3.12": 12580189,
+    "3.13": 12573354,
+    "3.14": 12710543
+   }
+  },
+  {
+   "spec": "PyYAML",
+   "dist": "pyyaml",
+   "module": "yaml",
+   "min": "6.0.1",
+   "desc": "读取配置",
+   "closure": [
+    "pyyaml"
+   ],
+   "total": {
+    "3.10": 162259,
+    "3.11": 162309,
+    "3.12": 154977,
+    "3.13": 154876,
+    "3.14": 158137
+   }
+  },
+  {
+   "spec": "python-dotenv",
+   "dist": "python-dotenv",
+   "module": "dotenv",
+   "min": "1.0.1",
+   "desc": "读取本机保存的设置",
+   "closure": [
+    "python-dotenv"
+   ],
+   "total": {
+    "3.10": 23266,
+    "3.11": 23266,
+    "3.12": 23266,
+    "3.13": 23266,
+    "3.14": 23266
+   }
+  },
+  {
+   "spec": "httpx",
+   "dist": "httpx",
+   "module": "httpx",
+   "min": "0.27.0",
+   "desc": "网络请求",
+   "closure": [
+    "anyio",
+    "certifi",
+    "h11",
+    "httpcore",
+    "httpx",
+    "idna",
+    "typing-extensions"
+   ],
+   "total": {
+    "3.10": 568504,
+    "3.11": 568504,
+    "3.12": 568504,
+    "3.13": 568504,
+    "3.14": 568504
+   }
+  },
+  {
+   "spec": "soundfile",
+   "dist": "soundfile",
+   "module": "soundfile",
+   "min": "0.12.1",
+   "desc": "读写录音文件",
+   "closure": [
+    "cffi",
+    "numpy",
+    "pycparser",
+    "soundfile",
+    "typing-extensions"
+   ],
+   "total": {
+    "3.10": 14207931,
+    "3.11": 13923153,
+    "3.12": 13895759,
+    "3.13": 13888693,
+    "3.14": 14028143
+   }
+  },
+  {
+   "spec": "python-docx",
+   "dist": "python-docx",
+   "module": "docx",
+   "min": "1.1.0",
+   "desc": "生成 Word 会后总结",
+   "closure": [
+    "lxml",
+    "python-docx",
+    "typing-extensions"
+   ],
+   "total": {
+    "3.10": 4398120,
+    "3.11": 4400371,
+    "3.12": 4366025,
+    "3.13": 4361772,
+    "3.14": 4442345
+   }
+  },
+  {
+   "spec": "sherpa-onnx",
+   "dist": "sherpa-onnx",
+   "module": "sherpa_onnx",
+   "min": "1.10.0",
+   "desc": "说话人识别（声纹）",
+   "closure": [
+    "sherpa-onnx",
+    "sherpa-onnx-core"
+   ],
+   "total": {
+    "3.10": 21178711,
+    "3.11": 21179257,
+    "3.12": 21185189,
+    "3.13": 21183935,
+    "3.14": 21267729
+   }
+  },
+  {
+   "spec": "pyaudiowpatch",
+   "dist": "pyaudiowpatch",
+   "module": "pyaudiowpatch",
+   "min": "0.2.12.6",
+   "desc": "Windows 麦克风和系统声音内录",
+   "closure": [
+    "pyaudiowpatch"
+   ],
+   "total": {
+    "3.10": 99876,
+    "3.11": 99878,
+    "3.12": 100137,
+    "3.13": 100127,
+    "3.14": 101621
+   }
+  },
+  {
+   "spec": "keyboard",
+   "dist": "keyboard",
+   "module": "keyboard",
+   "min": "0.13.5",
+   "desc": "F9 快捷键",
+   "closure": [
+    "keyboard"
+   ],
+   "total": {
+    "3.10": 58098,
+    "3.11": 58098,
+    "3.12": 58098,
+    "3.13": 58098,
+    "3.14": 58098
+   }
+  }
+ ],
+ "packages": {
+  "annotated-doc": {
+   "deps": [],
+   "files": {
+    "3.10": {
+     "file": "annotated_doc-0.0.6-py3-none-any.whl",
+     "size": 5293
+    },
+    "3.11": {
+     "file": "annotated_doc-0.0.7-py3-none-any.whl",
+     "size": 5286
+    },
+    "3.12": {
+     "file": "annotated_doc-0.0.7-py3-none-any.whl",
+     "size": 5286
+    },
+    "3.13": {
+     "file": "annotated_doc-0.0.7-py3-none-any.whl",
+     "size": 5286
+    },
+    "3.14": {
+     "file": "annotated_doc-0.0.7-py3-none-any.whl",
+     "size": 5286
+    }
+   }
+  },
+  "annotated-types": {
+   "deps": [],
+   "files": {
+    "3.10": {
+     "file": "annotated_types-0.8.0-py3-none-any.whl",
+     "size": 13427
+    },
+    "3.11": {
+     "file": "annotated_types-0.8.0-py3-none-any.whl",
+     "size": 13427
+    },
+    "3.12": {
+     "file": "annotated_types-0.8.0-py3-none-any.whl",
+     "size": 13427
+    },
+    "3.13": {
+     "file": "annotated_types-0.8.0-py3-none-any.whl",
+     "size": 13427
+    },
+    "3.14": {
+     "file": "annotated_types-0.8.0-py3-none-any.whl",
+     "size": 13427
+    }
+   }
+  },
+  "anyio": {
+   "deps": [
+    "idna",
+    "typing-extensions"
+   ],
+   "files": {
+    "3.10": {
+     "file": "anyio-4.16.0-py3-none-any.whl",
+     "size": 134521
+    },
+    "3.11": {
+     "file": "anyio-4.16.0-py3-none-any.whl",
+     "size": 134521
+    },
+    "3.12": {
+     "file": "anyio-4.16.0-py3-none-any.whl",
+     "size": 134521
+    },
+    "3.13": {
+     "file": "anyio-4.16.0-py3-none-any.whl",
+     "size": 134521
+    },
+    "3.14": {
+     "file": "anyio-4.16.0-py3-none-any.whl",
+     "size": 134521
+    }
+   }
+  },
+  "certifi": {
+   "deps": [],
+   "files": {
+    "3.10": {
+     "file": "certifi-2026.11.20-py3-none-any.whl",
+     "size": 127913
+    },
+    "3.11": {
+     "file": "certifi-2026.11.20-py3-none-any.whl",
+     "size": 127913
+    },
+    "3.12": {
+     "file": "certifi-2026.11.20-py3-none-any.whl",
+     "size": 127913
+    },
+    "3.13": {
+     "file": "certifi-2026.11.20-py3-none-any.whl",
+     "size": 127913
+    },
+    "3.14": {
+     "file": "certifi-2026.11.20-py3-none-any.whl",
+     "size": 127913
+    }
+   }
+  },
+  "cffi": {
+   "deps": [
+    "pycparser"
+   ],
+   "files": {
+    "3.10": {
+     "file": "cffi-2.1.1-cp310-cp310-win_amd64.whl",
+     "size": 185082
+    },
+    "3.11": {
+     "file": "cffi-2.1.1-cp311-cp311-win_amd64.whl",
+     "size": 185096
+    },
+    "3.12": {
+     "file": "cffi-2.1.1-cp312-cp312-win_amd64.whl",
+     "size": 185919
+    },
+    "3.13": {
+     "file": "cffi-2.1.1-cp313-cp313-win_amd64.whl",
+     "size": 185688
+    },
+    "3.14": {
+     "file": "cffi-2.1.1-cp314-cp314-win_amd64.whl",
+     "size": 187949
+    }
+   }
+  },
+  "charset-normalizer": {
+   "deps": [],
+   "files": {
+    "3.10": {
+     "file": "charset_normalizer-3.5.3-cp310-cp310-win_amd64.whl",
+     "size": 213382
+    },
+    "3.11": {
+     "file": "charset_normalizer-3.5.3-cp311-cp311-win_amd64.whl",
+     "size": 212879
+    },
+    "3.12": {
+     "file": "charset_normalizer-3.5.3-cp312-cp312-win_amd64.whl",
+     "size": 214472
+    },
+    "3.13": {
+     "file": "charset_normalizer-3.5.3-cp313-cp313-win_amd64.whl",
+     "size": 213792
+    },
+    "3.14": {
+     "file": "charset_normalizer-3.5.3-cp314-cp314-win_amd64.whl",
+     "size": 218705
+    }
+   }
+  },
+  "click": {
+   "deps": [],
+   "files": {
+    "3.10": {
+     "file": "click-8.5.1-py3-none-any.whl",
+     "size": 126163
+    },
+    "3.11": {
+     "file": "click-8.5.1-py3-none-any.whl",
+     "size": 126163
+    },
+    "3.12": {
+     "file": "click-8.5.1-py3-none-any.whl",
+     "size": 126163
+    },
+    "3.13": {
+     "file": "click-8.5.1-py3-none-any.whl",
+     "size": 126163
+    },
+    "3.14": {
+     "file": "click-8.5.1-py3-none-any.whl",
+     "size": 126163
+    }
+   }
+  },
+  "cryptography": {
+   "deps": [
+    "cffi",
+    "typing-extensions"
+   ],
+   "files": {
+    "3.10": {
+     "file": "cryptography-51.0.1-cp39-abi3-win_amd64.whl",
+     "size": 4002915
+    },
+    "3.11": {
+     "file": "cryptography-51.0.1-cp311-abi3-win_amd64.whl",
+     "size": 3968981
+    },
+    "3.12": {
+     "file": "cryptography-51.0.1-cp311-abi3-win_amd64.whl",
+     "size": 3968981
+    },
+    "3.13": {
+     "file": "cryptography-51.0.1-cp311-abi3-win_amd64.whl",
+     "size": 3968981
+    },
+    "3.14": {
+     "file": "cryptography-51.0.1-cp311-abi3-win_amd64.whl",
+     "size": 3968981
+    }
+   }
+  },
+  "distro": {
+   "deps": [],
+   "files": {
+    "3.10": {
+     "file": "distro-1.9.0-py3-none-any.whl",
+     "size": 20277
+    },
+    "3.11": {
+     "file": "distro-1.9.0-py3-none-any.whl",
+     "size": 20277
+    },
+    "3.12": {
+     "file": "distro-1.9.0-py3-none-any.whl",
+     "size": 20277
+    },
+    "3.13": {
+     "file": "distro-1.9.0-py3-none-any.whl",
+     "size": 20277
+    },
+    "3.14": {
+     "file": "distro-1.9.0-py3-none-any.whl",
+     "size": 20277
+    }
+   }
+  },
+  "fastapi": {
+   "deps": [
+    "annotated-doc",
+    "anyio",
+    "opentelemetry-api",
+    "pydantic",
+    "starlette",
+    "typing-extensions",
+    "typing-inspection"
+   ],
+   "files": {
+    "3.10": {
+     "file": "fastapi-0.162.5-py3-none-any.whl",
+     "size": 151782
+    },
+    "3.11": {
+     "file": "fastapi-0.168.3-py3-none-any.whl",
+     "size": 165471
+    },
+    "3.12": {
+     "file": "fastapi-0.168.3-py3-none-any.whl",
+     "size": 165471
+    },
+    "3.13": {
+     "file": "fastapi-0.168.3-py3-none-any.whl",
+     "size": 165471
+    },
+    "3.14": {
+     "file": "fastapi-0.168.3-py3-none-any.whl",
+     "size": 165471
+    }
+   }
+  },
+  "google-auth": {
+   "deps": [
+    "cryptography",
+    "pyasn1-modules"
+   ],
+   "files": {
+    "3.10": {
+     "file": "google_auth-2.63.7-py3-none-any.whl",
+     "size": 283441
+    },
+    "3.11": {
+     "file": "google_auth-2.63.7-py3-none-any.whl",
+     "size": 283441
+    },
+    "3.12": {
+     "file": "google_auth-2.63.7-py3-none-any.whl",
+     "size": 283441
+    },
+    "3.13": {
+     "file": "google_auth-2.63.7-py3-none-any.whl",
+     "size": 283441
+    },
+    "3.14": {
+     "file": "google_auth-2.63.7-py3-none-any.whl",
+     "size": 283441
+    }
+   }
+  },
+  "google-genai": {
+   "deps": [
+    "anyio",
+    "distro",
+    "google-auth",
+    "httpx2",
+    "pydantic",
+    "requests",
+    "sniffio",
+    "tenacity",
+    "typing-extensions",
+    "websockets"
+   ],
+   "files": {
+    "3.10": {
+     "file": "google_genai-2.33.0-py3-none-any.whl",
+     "size": 1222487
+    },
+    "3.11": {
+     "file": "google_genai-3.12.0-py3-none-any.whl",
+     "size": 1581887
+    },
+    "3.12": {
+     "file": "google_genai-3.12.0-py3-none-any.whl",
+     "size": 1581887
+    },
+    "3.13": {
+     "file": "google_genai-3.12.0-py3-none-any.whl",
+     "size": 1581887
+    },
+    "3.14": {
+     "file": "google_genai-3.12.0-py3-none-any.whl",
+     "size": 1581887
+    }
+   }
+  },
+  "h11": {
+   "deps": [],
+   "files": {
+    "3.10": {
+     "file": "h11-0.16.0-py3-none-any.whl",
+     "size": 37515
+    },
+    "3.11": {
+     "file": "h11-0.16.0-py3-none-any.whl",
+     "size": 37515
+    },
+    "3.12": {
+     "file": "h11-0.16.0-py3-none-any.whl",
+     "size": 37515
+    },
+    "3.13": {
+     "file": "h11-0.16.0-py3-none-any.whl",
+     "size": 37515
+    },
+    "3.14": {
+     "file": "h11-0.16.0-py3-none-any.whl",
+     "size": 37515
+    }
+   }
+  },
+  "httpcore": {
+   "deps": [
+    "certifi",
+    "h11"
+   ],
+   "files": {
+    "3.10": {
+     "file": "httpcore-1.0.9-py3-none-any.whl",
+     "size": 78784
+    },
+    "3.11": {
+     "file": "httpcore-1.0.9-py3-none-any.whl",
+     "size": 78784
+    },
+    "3.12": {
+     "file": "httpcore-1.0.9-py3-none-any.whl",
+     "size": 78784
+    },
+    "3.13": {
+     "file": "httpcore-1.0.9-py3-none-any.whl",
+     "size": 78784
+    },
+    "3.14": {
+     "file": "httpcore-1.0.9-py3-none-any.whl",
+     "size": 78784
+    }
+   }
+  },
+  "httpcore2": {
+   "deps": [
+    "h11",
+    "truststore"
+   ],
+   "files": {
+    "3.11": {
+     "file": "httpcore2-2.18.1-py3-none-any.whl",
+     "size": 87299
+    },
+    "3.12": {
+     "file": "httpcore2-2.18.1-py3-none-any.whl",
+     "size": 87299
+    },
+    "3.13": {
+     "file": "httpcore2-2.18.1-py3-none-any.whl",
+     "size": 87299
+    },
+    "3.14": {
+     "file": "httpcore2-2.18.1-py3-none-any.whl",
+     "size": 87299
+    }
+   }
+  },
+  "httpx": {
+   "deps": [
+    "anyio",
+    "certifi",
+    "httpcore",
+    "idna"
+   ],
+   "files": {
+    "3.10": {
+     "file": "httpx-0.29.0-py3-none-any.whl",
+     "size": 73532
+    },
+    "3.11": {
+     "file": "httpx-0.29.0-py3-none-any.whl",
+     "size": 73532
+    },
+    "3.12": {
+     "file": "httpx-0.29.0-py3-none-any.whl",
+     "size": 73532
+    },
+    "3.13": {
+     "file": "httpx-0.29.0-py3-none-any.whl",
+     "size": 73532
+    },
+    "3.14": {
+     "file": "httpx-0.29.0-py3-none-any.whl",
+     "size": 73532
+    }
+   }
+  },
+  "httpx2": {
+   "deps": [
+    "anyio",
+    "httpcore2",
+    "idna",
+    "truststore",
+    "typing-extensions"
+   ],
+   "files": {
+    "3.11": {
+     "file": "httpx2-2.18.1-py3-none-any.whl",
+     "size": 99428
+    },
+    "3.12": {
+     "file": "httpx2-2.18.1-py3-none-any.whl",
+     "size": 99428
+    },
+    "3.13": {
+     "file": "httpx2-2.18.1-py3-none-any.whl",
+     "size": 99428
+    },
+    "3.14": {
+     "file": "httpx2-2.18.1-py3-none-any.whl",
+     "size": 99428
+    }
+   }
+  },
+  "idna": {
+   "deps": [],
+   "files": {
+    "3.10": {
+     "file": "idna-3.22-py3-none-any.whl",
+     "size": 70668
+    },
+    "3.11": {
+     "file": "idna-3.22-py3-none-any.whl",
+     "size": 70668
+    },
+    "3.12": {
+     "file": "idna-3.22-py3-none-any.whl",
+     "size": 70668
+    },
+    "3.13": {
+     "file": "idna-3.22-py3-none-any.whl",
+     "size": 70668
+    },
+    "3.14": {
+     "file": "idna-3.22-py3-none-any.whl",
+     "size": 70668
+    }
+   }
+  },
+  "keyboard": {
+   "deps": [],
+   "files": {
+    "3.10": {
+     "file": "keyboard-0.13.5-py3-none-any.whl",
+     "size": 58098
+    },
+    "3.11": {
+     "file": "keyboard-0.13.5-py3-none-any.whl",
+     "size": 58098
+    },
+    "3.12": {
+     "file": "keyboard-0.13.5-py3-none-any.whl",
+     "size": 58098
+    },
+    "3.13": {
+     "file": "keyboard-0.13.5-py3-none-any.whl",
+     "size": 58098
+    },
+    "3.14": {
+     "file": "keyboard-0.13.5-py3-none-any.whl",
+     "size": 58098
+    }
+   }
+  },
+  "lxml": {
+   "deps": [],
+   "files": {
+    "3.10": {
+     "file": "lxml-6.2.1-cp310-cp310-win_amd64.whl",
+     "size": 4099562
+    },
+    "3.11": {
+     "file": "lxml-6.2.1-cp311-cp311-win_amd64.whl",
+     "size": 4101813
+    },
+    "3.12": {
+     "file": "lxml-6.2.1-cp312-cp312-win_amd64.whl",
+     "size": 4067467
+    },
+    "3.13": {
+     "file": "lxml-6.2.1-cp313-cp313-win_amd64.whl",
+     "size": 4063214
+    },
+    "3.14": {
+     "file": "lxml-6.2.1-cp314-cp314-win_amd64.whl",
+     "size": 4143787
+    }
+   }
+  },
+  "numpy": {
+   "deps": [],
+   "files": {
+    "3.10": {
+     "file": "numpy-2.2.6-cp310-cp310-win_amd64.whl",
+     "size": 12904620
+    },
+    "3.11": {
+     "file": "numpy-2.4.6-cp311-cp311-win_amd64.whl",
+     "size": 12608406
+    },
+    "3.12": {
+     "file": "numpy-2.5.5-cp312-cp312-win_amd64.whl",
+     "size": 12580189
+    },
+    "3.13": {
+     "file": "numpy-2.5.5-cp313-cp313-win_amd64.whl",
+     "size": 12573354
+    },
+    "3.14": {
+     "file": "numpy-2.5.5-cp314-cp314-win_amd64.whl",
+     "size": 12710543
+    }
+   }
+  },
+  "opentelemetry-api": {
+   "deps": [
+    "typing-extensions"
+   ],
+   "files": {
+    "3.10": {
+     "file": "opentelemetry_api-1.46.2-py3-none-any.whl",
+     "size": 66146
+    },
+    "3.11": {
+     "file": "opentelemetry_api-1.46.2-py3-none-any.whl",
+     "size": 66146
+    },
+    "3.12": {
+     "file": "opentelemetry_api-1.46.2-py3-none-any.whl",
+     "size": 66146
+    },
+    "3.13": {
+     "file": "opentelemetry_api-1.46.2-py3-none-any.whl",
+     "size": 66146
+    },
+    "3.14": {
+     "file": "opentelemetry_api-1.46.2-py3-none-any.whl",
+     "size": 66146
+    }
+   }
+  },
+  "pyasn1": {
+   "deps": [],
+   "files": {
+    "3.10": {
+     "file": "pyasn1-0.6.5-py3-none-any.whl",
+     "size": 84807
+    },
+    "3.11": {
+     "file": "pyasn1-0.6.5-py3-none-any.whl",
+     "size": 84807
+    },
+    "3.12": {
+     "file": "pyasn1-0.6.5-py3-none-any.whl",
+     "size": 84807
+    },
+    "3.13": {
+     "file": "pyasn1-0.6.5-py3-none-any.whl",
+     "size": 84807
+    },
+    "3.14": {
+     "file": "pyasn1-0.6.5-py3-none-any.whl",
+     "size": 84807
+    }
+   }
+  },
+  "pyasn1-modules": {
+   "deps": [
+    "pyasn1"
+   ],
+   "files": {
+    "3.10": {
+     "file": "pyasn1_modules-0.4.2-py3-none-any.whl",
+     "size": 181259
+    },
+    "3.11": {
+     "file": "pyasn1_modules-0.4.2-py3-none-any.whl",
+     "size": 181259
+    },
+    "3.12": {
+     "file": "pyasn1_modules-0.4.2-py3-none-any.whl",
+     "size": 181259
+    },
+    "3.13": {
+     "file": "pyasn1_modules-0.4.2-py3-none-any.whl",
+     "size": 181259
+    },
+    "3.14": {
+     "file": "pyasn1_modules-0.4.2-py3-none-any.whl",
+     "size": 181259
+    }
+   }
+  },
+  "pyaudiowpatch": {
+   "deps": [],
+   "files": {
+    "3.10": {
+     "file": "pyaudiowpatch-0.2.12.9-cp310-cp310-win_amd64.whl",
+     "size": 99876
+    },
+    "3.11": {
+     "file": "pyaudiowpatch-0.2.12.9-cp311-cp311-win_amd64.whl",
+     "size": 99878
+    },
+    "3.12": {
+     "file": "pyaudiowpatch-0.2.12.9-cp312-cp312-win_amd64.whl",
+     "size": 100137
+    },
+    "3.13": {
+     "file": "pyaudiowpatch-0.2.12.9-cp313-cp313-win_amd64.whl",
+     "size": 100127
+    },
+    "3.14": {
+     "file": "pyaudiowpatch-0.2.12.9-cp314-cp314-win_amd64.whl",
+     "size": 101621
+    }
+   }
+  },
+  "pycparser": {
+   "deps": [],
+   "files": {
+    "3.10": {
+     "file": "pycparser-3.11-py3-none-any.whl",
+     "size": 51178
+    },
+    "3.11": {
+     "file": "pycparser-3.12-py3-none-any.whl",
+     "size": 62600
+    },
+    "3.12": {
+     "file": "pycparser-3.12-py3-none-any.whl",
+     "size": 62600
+    },
+    "3.13": {
+     "file": "pycparser-3.12-py3-none-any.whl",
+     "size": 62600
+    },
+    "3.14": {
+     "file": "pycparser-3.12-py3-none-any.whl",
+     "size": 62600
+    }
+   }
+  },
+  "pydantic": {
+   "deps": [
+    "annotated-types",
+    "pydantic-core",
+    "typing-extensions",
+    "typing-inspection"
+   ],
+   "files": {
+    "3.10": {
+     "file": "pydantic-2.14.4-py3-none-any.whl",
+     "size": 494865
+    },
+    "3.11": {
+     "file": "pydantic-2.14.4-py3-none-any.whl",
+     "size": 494865
+    },
+    "3.12": {
+     "file": "pydantic-2.14.4-py3-none-any.whl",
+     "size": 494865
+    },
+    "3.13": {
+     "file": "pydantic-2.14.4-py3-none-any.whl",
+     "size": 494865
+    },
+    "3.14": {
+     "file": "pydantic-2.14.4-py3-none-any.whl",
+     "size": 494865
+    }
+   }
+  },
+  "pydantic-core": {
+   "deps": [
+    "typing-extensions"
+   ],
+   "files": {
+    "3.10": {
+     "file": "pydantic_core-2.50.5-cp310-cp310-win_amd64.whl",
+     "size": 2275128
+    },
+    "3.11": {
+     "file": "pydantic_core-2.50.5-cp311-cp311-win_amd64.whl",
+     "size": 2271411
+    },
+    "3.12": {
+     "file": "pydantic_core-2.50.5-cp312-cp312-win_amd64.whl",
+     "size": 2269672
+    },
+    "3.13": {
+     "file": "pydantic_core-2.50.5-cp313-cp313-win_amd64.whl",
+     "size": 2268229
+    },
+    "3.14": {
+     "file": "pydantic_core-2.50.5-cp314-cp314-win_amd64.whl",
+     "size": 2278977
+    }
+   }
+  },
+  "python-docx": {
+   "deps": [
+    "lxml",
+    "typing-extensions"
+   ],
+   "files": {
+    "3.10": {
+     "file": "python_docx-1.2.0-py3-none-any.whl",
+     "size": 252987
+    },
+    "3.11": {
+     "file": "python_docx-1.2.0-py3-none-any.whl",
+     "size": 252987
+    },
+    "3.12": {
+     "file": "python_docx-1.2.0-py3-none-any.whl",
+     "size": 252987
+    },
+    "3.13": {
+     "file": "python_docx-1.2.0-py3-none-any.whl",
+     "size": 252987
+    },
+    "3.14": {
+     "file": "python_docx-1.2.0-py3-none-any.whl",
+     "size": 252987
+    }
+   }
+  },
+  "python-dotenv": {
+   "deps": [],
+   "files": {
+    "3.10": {
+     "file": "python_dotenv-1.2.4-py3-none-any.whl",
+     "size": 23266
+    },
+    "3.11": {
+     "file": "python_dotenv-1.2.4-py3-none-any.whl",
+     "size": 23266
+    },
+    "3.12": {
+     "file": "python_dotenv-1.2.4-py3-none-any.whl",
+     "size": 23266
+    },
+    "3.13": {
+     "file": "python_dotenv-1.2.4-py3-none-any.whl",
+     "size": 23266
+    },
+    "3.14": {
+     "file": "python_dotenv-1.2.4-py3-none-any.whl",
+     "size": 23266
+    }
+   }
+  },
+  "pyyaml": {
+   "deps": [],
+   "files": {
+    "3.10": {
+     "file": "pyyaml-6.0.5-cp310-cp310-win_amd64.whl",
+     "size": 162259
+    },
+    "3.11": {
+     "file": "pyyaml-6.0.5-cp311-cp311-win_amd64.whl",
+     "size": 162309
+    },
+    "3.12": {
+     "file": "pyyaml-6.0.5-cp312-cp312-win_amd64.whl",
+     "size": 154977
+    },
+    "3.13": {
+     "file": "pyyaml-6.0.5-cp313-cp313-win_amd64.whl",
+     "size": 154876
+    },
+    "3.14": {
+     "file": "pyyaml-6.0.5-cp314-cp314-win_amd64.whl",
+     "size": 158137
+    }
+   }
+  },
+  "requests": {
+   "deps": [
+    "certifi",
+    "charset-normalizer",
+    "idna",
+    "urllib3"
+   ],
+   "files": {
+    "3.10": {
+     "file": "requests-2.34.2-py3-none-any.whl",
+     "size": 73075
+    },
+    "3.11": {
+     "file": "requests-2.34.2-py3-none-any.whl",
+     "size": 73075
+    },
+    "3.12": {
+     "file": "requests-2.34.2-py3-none-any.whl",
+     "size": 73075
+    },
+    "3.13": {
+     "file": "requests-2.34.2-py3-none-any.whl",
+     "size": 73075
+    },
+    "3.14": {
+     "file": "requests-2.34.2-py3-none-any.whl",
+     "size": 73075
+    }
+   }
+  },
+  "sherpa-onnx": {
+   "deps": [
+    "sherpa-onnx-core"
+   ],
+   "files": {
+    "3.10": {
+     "file": "sherpa_onnx-2.0.4-cp310-cp310-win_amd64.whl",
+     "size": 2831785
+    },
+    "3.11": {
+     "file": "sherpa_onnx-2.0.4-cp311-cp311-win_amd64.whl",
+     "size": 2832331
+    },
+    "3.12": {
+     "file": "sherpa_onnx-2.0.4-cp312-cp312-win_amd64.whl",
+     "size": 2838263
+    },
+    "3.13": {
+     "file": "sherpa_onnx-2.0.4-cp313-cp313-win_amd64.whl",
+     "size": 2837009
+    },
+    "3.14": {
+     "file": "sherpa_onnx-2.0.4-cp314-cp314-win_amd64.whl",
+     "size": 2920803
+    }
+   }
+  },
+  "sherpa-onnx-core": {
+   "deps": [],
+   "files": {
+    "3.10": {
+     "file": "sherpa_onnx_core-2.0.4-py3-none-win_amd64.whl",
+     "size": 18346926
+    },
+    "3.11": {
+     "file": "sherpa_onnx_core-2.0.4-py3-none-win_amd64.whl",
+     "size": 18346926
+    },
+    "3.12": {
+     "file": "sherpa_onnx_core-2.0.4-py3-none-win_amd64.whl",
+     "size": 18346926
+    },
+    "3.13": {
+     "file": "sherpa_onnx_core-2.0.4-py3-none-win_amd64.whl",
+     "size": 18346926
+    },
+    "3.14": {
+     "file": "sherpa_onnx_core-2.0.4-py3-none-win_amd64.whl",
+     "size": 18346926
+    }
+   }
+  },
+  "sniffio": {
+   "deps": [],
+   "files": {
+    "3.10": {
+     "file": "sniffio-1.3.1-py3-none-any.whl",
+     "size": 10235
+    },
+    "3.11": {
+     "file": "sniffio-1.3.1-py3-none-any.whl",
+     "size": 10235
+    },
+    "3.12": {
+     "file": "sniffio-1.3.1-py3-none-any.whl",
+     "size": 10235
+    },
+    "3.13": {
+     "file": "sniffio-1.3.1-py3-none-any.whl",
+     "size": 10235
+    },
+    "3.14": {
+     "file": "sniffio-1.3.1-py3-none-any.whl",
+     "size": 10235
+    }
+   }
+  },
+  "soundfile": {
+   "deps": [
+    "cffi",
+    "numpy",
+    "typing-extensions"
+   ],
+   "files": {
+    "3.10": {
+     "file": "soundfile-0.14.0-py2.py3-none-win_amd64.whl",
+     "size": 1021480
+    },
+    "3.11": {
+     "file": "soundfile-0.14.0-py2.py3-none-win_amd64.whl",
+     "size": 1021480
+    },
+    "3.12": {
+     "file": "soundfile-0.14.0-py2.py3-none-win_amd64.whl",
+     "size": 1021480
+    },
+    "3.13": {
+     "file": "soundfile-0.14.0-py2.py3-none-win_amd64.whl",
+     "size": 1021480
+    },
+    "3.14": {
+     "file": "soundfile-0.14.0-py2.py3-none-win_amd64.whl",
+     "size": 1021480
+    }
+   }
+  },
+  "starlette": {
+   "deps": [
+    "anyio",
+    "typing-extensions"
+   ],
+   "files": {
+    "3.10": {
+     "file": "starlette-1.7.0-py3-none-any.whl",
+     "size": 78980
+    },
+    "3.11": {
+     "file": "starlette-1.11.2-py3-none-any.whl",
+     "size": 81601
+    },
+    "3.12": {
+     "file": "starlette-1.11.2-py3-none-any.whl",
+     "size": 81601
+    },
+    "3.13": {
+     "file": "starlette-1.11.2-py3-none-any.whl",
+     "size": 81601
+    },
+    "3.14": {
+     "file": "starlette-1.11.2-py3-none-any.whl",
+     "size": 81601
+    }
+   }
+  },
+  "tenacity": {
+   "deps": [],
+   "files": {
+    "3.10": {
+     "file": "tenacity-9.1.4-py3-none-any.whl",
+     "size": 28926
+    },
+    "3.11": {
+     "file": "tenacity-9.1.4-py3-none-any.whl",
+     "size": 28926
+    },
+    "3.12": {
+     "file": "tenacity-9.1.4-py3-none-any.whl",
+     "size": 28926
+    },
+    "3.13": {
+     "file": "tenacity-9.1.4-py3-none-any.whl",
+     "size": 28926
+    },
+    "3.14": {
+     "file": "tenacity-9.1.4-py3-none-any.whl",
+     "size": 28926
+    }
+   }
+  },
+  "truststore": {
+   "deps": [],
+   "files": {
+    "3.11": {
+     "file": "truststore-0.10.5-py3-none-any.whl",
+     "size": 19017
+    },
+    "3.12": {
+     "file": "truststore-0.10.5-py3-none-any.whl",
+     "size": 19017
+    },
+    "3.13": {
+     "file": "truststore-0.10.5-py3-none-any.whl",
+     "size": 19017
+    },
+    "3.14": {
+     "file": "truststore-0.10.5-py3-none-any.whl",
+     "size": 19017
+    }
+   }
+  },
+  "typing-extensions": {
+   "deps": [],
+   "files": {
+    "3.10": {
+     "file": "typing_extensions-4.16.0-py3-none-any.whl",
+     "size": 45571
+    },
+    "3.11": {
+     "file": "typing_extensions-4.16.0-py3-none-any.whl",
+     "size": 45571
+    },
+    "3.12": {
+     "file": "typing_extensions-4.16.0-py3-none-any.whl",
+     "size": 45571
+    },
+    "3.13": {
+     "file": "typing_extensions-4.16.0-py3-none-any.whl",
+     "size": 45571
+    },
+    "3.14": {
+     "file": "typing_extensions-4.16.0-py3-none-any.whl",
+     "size": 45571
+    }
+   }
+  },
+  "typing-inspection": {
+   "deps": [
+    "typing-extensions"
+   ],
+   "files": {
+    "3.10": {
+     "file": "typing_inspection-0.4.5-py3-none-any.whl",
+     "size": 14874
+    },
+    "3.11": {
+     "file": "typing_inspection-0.4.5-py3-none-any.whl",
+     "size": 14874
+    },
+    "3.12": {
+     "file": "typing_inspection-0.4.5-py3-none-any.whl",
+     "size": 14874
+    },
+    "3.13": {
+     "file": "typing_inspection-0.4.5-py3-none-any.whl",
+     "size": 14874
+    },
+    "3.14": {
+     "file": "typing_inspection-0.4.5-py3-none-any.whl",
+     "size": 14874
+    }
+   }
+  },
+  "urllib3": {
+   "deps": [],
+   "files": {
+    "3.10": {
+     "file": "urllib3-2.8.1-py3-none-any.whl",
+     "size": 137362
+    },
+    "3.11": {
+     "file": "urllib3-2.8.1-py3-none-any.whl",
+     "size": 137362
+    },
+    "3.12": {
+     "file": "urllib3-2.8.1-py3-none-any.whl",
+     "size": 137362
+    },
+    "3.13": {
+     "file": "urllib3-2.8.1-py3-none-any.whl",
+     "size": 137362
+    },
+    "3.14": {
+     "file": "urllib3-2.8.1-py3-none-any.whl",
+     "size": 137362
+    }
+   }
+  },
+  "uvicorn": {
+   "deps": [
+    "click",
+    "h11"
+   ],
+   "files": {
+    "3.10": {
+     "file": "uvicorn-0.54.0-py3-none-any.whl",
+     "size": 87427
+    },
+    "3.11": {
+     "file": "uvicorn-0.58.0-py3-none-any.whl",
+     "size": 89603
+    },
+    "3.12": {
+     "file": "uvicorn-0.58.0-py3-none-any.whl",
+     "size": 89603
+    },
+    "3.13": {
+     "file": "uvicorn-0.58.0-py3-none-any.whl",
+     "size": 89603
+    },
+    "3.14": {
+     "file": "uvicorn-0.58.0-py3-none-any.whl",
+     "size": 89603
+    }
+   }
+  },
+  "websockets": {
+   "deps": [],
+   "files": {
+    "3.10": {
+     "file": "websockets-16.1.1-cp310-cp310-win_amd64.whl",
+     "size": 180239
+    },
+    "3.11": {
+     "file": "websockets-17.4-cp311-cp311-win_amd64.whl",
+     "size": 219556
+    },
+    "3.12": {
+     "file": "websockets-17.4-cp312-cp312-win_amd64.whl",
+     "size": 219561
+    },
+    "3.13": {
+     "file": "websockets-17.4-cp313-cp313-win_amd64.whl",
+     "size": 219560
+    },
+    "3.14": {
+     "file": "websockets-17.4-cp314-cp314-win_amd64.whl",
+     "size": 219137
+    }
+   }
+  }
+ },
+ "python": {
+  "version": "3.13.17",
+  "file": "python-3.13.17-amd64.exe",
+  "size": 29941280,
+  "url": "https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.exe"
+ },
+ "getpip": {
+  "file": "get-pip.py",
+  "size": 2397416,
+  "url": "https://bootstrap.pypa.io/get-pip.py"
+ },
+ "measured": "2026-12-21 从 PyPI 下载 Windows 64 位 wheel 实测"
+}
