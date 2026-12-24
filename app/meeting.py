@@ -87,6 +87,9 @@ class MeetingController:
         self._thread: Optional[threading.Thread] = None
         self._stop = threading.Event()
         self._running_lock = threading.Lock()
+        self._audio_lock = threading.Lock()
+        self._stop_lock = threading.Lock()
+        self._analysis_lock = threading.Lock()
         self._mic_energy = 0.0
         self._loop_energy = 0.0
         self._live = None
@@ -177,8 +180,18 @@ class MeetingController:
                 })
                 route_note = plan.route_note
             self.state.set_audio_route_note(route_note)
-            self.audio = create_audio_engine(effective_audio)
-            self.audio.start()
+            try:
+                self.audio = create_audio_engine(effective_audio)
+                self.audio.start()
+            except Exception as exc:
+                self._close_audio()
+                if self.recorder is not None:
+                    try:
+                        self.recorder.stop()
+                    except Exception:
+                        pass
+                self.state.set_meeting_status(MeetingStatus.IDLE, error=str(exc))
+                raise
 
             self._thread = threading.Thread(target=self._thread_main, name='meeting-loop', daemon=True)
             self._thread.start()
@@ -205,39 +218,49 @@ class MeetingController:
         bm = self.recorder.add_bookmark(note)
         return bm.to_dict()
 
-    def stop_meeting(self) -> dict[str, Any]:
-        if self._analyzer is not None:
-            self._analyzer.stop()
-            self._analyzer = None
-        self._stop.set()
-        self.state.set_meeting_status(MeetingStatus.STOPPING)
-        if self._thread and self._thread.is_alive():
-            self._thread.join(timeout=8.0)
-        if self.audio is not None:
-            self.audio.close()
+    def _close_audio(self) -> None:
+        with self._audio_lock:
+            eng = self.audio
             self.audio = None
-        if self.recorder is not None and self.recorder.active:
-            self.recorder.stop()
-        self._analyze_after_stop()
-        self.state.set_meeting_status(MeetingStatus.IDLE)
-        return self.state.snapshot()
+        if eng is not None:
+            try:
+                eng.close()
+            except Exception as exc:
+                print(f'[音频] 关闭异常：{exc}')
+
+    def stop_meeting(self) -> dict[str, Any]:
+        with self._stop_lock:
+            if self._analyzer is not None:
+                self._analyzer.stop()
+                self._analyzer = None
+            self._stop.set()
+            self.state.set_meeting_status(MeetingStatus.STOPPING)
+            if self._thread and self._thread.is_alive() and self._thread is not threading.current_thread():
+                self._thread.join(timeout=8.0)
+            self._close_audio()
+            if self.recorder is not None and self.recorder.active:
+                self.recorder.stop()
+            self._analyze_after_stop()
+            self.state.set_meeting_status(MeetingStatus.IDLE)
+            return self.state.snapshot()
 
     def _analyze_after_stop(self) -> None:
-        if self.recorder is None or self.recorder.session_dir is None:
-            return
-        try:
-            a = analyze_recorder(self.recorder, capture_mode=self.capture_mode(), ai_name=self.cfg.assistant_name)
-            self.last_analysis = a
-            if a is not None:
-                local_n = int(getattr(a, 'local_speakers_count', 1 if a.local_spoke else 0))
-                if self.capture_mode() == 'mic_only':
-                    note = f'现场约 {local_n} 位，{self.cfg.assistant_name}不算'
-                else:
-                    note = f'现场约 {local_n} + 线上约 {a.remote_speakers}，{self.cfg.assistant_name}不算'
-                self.state.set_people(a.human_count, a.remote_speakers, a.local_spoke, note=note)
-                print('[说话人] 识别到发言的真人约 %d 位（%s）' % (a.human_count, note))
-        except Exception as exc:
-            print('[说话人] 会后分析失败：%s' % exc)
+        with self._analysis_lock:
+            if self.recorder is None or self.recorder.session_dir is None:
+                return
+            try:
+                a = analyze_recorder(self.recorder, capture_mode=self.capture_mode(), ai_name=self.cfg.assistant_name)
+                self.last_analysis = a
+                if a is not None:
+                    local_n = int(getattr(a, 'local_speakers_count', 1 if a.local_spoke else 0))
+                    if self.capture_mode() == 'mic_only':
+                        note = f'现场约 {local_n} 位，{self.cfg.assistant_name}不算'
+                    else:
+                        note = f'现场约 {local_n} + 线上约 {a.remote_speakers}，{self.cfg.assistant_name}不算'
+                    self.state.set_people(a.human_count, a.remote_speakers, a.local_spoke, note=note)
+                    print('[说话人] 识别到发言的真人约 %d 位（%s）' % (a.human_count, note))
+            except Exception as exc:
+                print('[说话人] 会后分析失败：%s' % exc)
 
     def get_transcript(self) -> dict[str, Any]:
         if self.recorder is None:
@@ -464,6 +487,7 @@ class MeetingController:
                     '不要复读；不要因看到记忆就主动发言；仍遵守当前允许发言状态。'
                 )
             live = create_realtime_provider(self.cfg, self.state)
+            prov_label = getattr(live, 'display_name', None) or self.cfg.provider_label
             self._live = live
             self._pending_memory_cue = notes if is_reconnect else ''
             self._memory_cue_sent = False
@@ -480,7 +504,7 @@ class MeetingController:
                 delay = float(self.cfg.reconnect.get('initial_delay_sec', 1.5))
             except Exception as exc:
                 from app.api_errors import explain, is_permanent
-                msg = explain(exc, self.cfg.provider_label)
+                msg = explain(exc, prov_label)
                 _append_runtime_log(f'[实时连接异常] {type(exc).__name__}: {exc} | {msg.replace(chr(10), " ")}')
                 if self._stop.is_set() or not reconnect or is_permanent(exc):
                     print('[连接失败] ' + msg.replace(chr(10), ' '))
@@ -494,16 +518,17 @@ class MeetingController:
                 first_line = msg.splitlines()[0] if msg else str(exc)
                 self.state.set_connection_info(False, f'第 {attempt} 次重连中（{delay:.1f}s）：{first_line}')
                 print(f'[重连] 第 {attempt} 次，{delay:.1f}s 后重试：{exc}')
-                await asyncio.sleep(delay)
+                # 可中断分片休眠：点击「结束会议并总结」时无需苦等 8~15s
+                deadline = time.monotonic() + delay
+                while not self._stop.is_set() and time.monotonic() < deadline:
+                    await asyncio.sleep(min(0.1, max(0.0, deadline - time.monotonic())))
                 delay = min(delay * 2, max_delay)
             finally:
                 self._live = None
 
         if self.recorder and self.recorder.active:
             self.recorder.stop()
-        if self.audio is not None:
-            self.audio.close()
-            self.audio = None
+        self._close_audio()
         if self.state.meeting_status != MeetingStatus.ERROR:
             self.state.set_meeting_status(MeetingStatus.IDLE)
 
@@ -546,10 +571,15 @@ class MeetingController:
         self._prev_allow = allow
 
     async def _get_audio(self) -> Optional[bytes]:
-        if self.audio is None:
+        eng = self.audio
+        if eng is None:
             await asyncio.sleep(0.05)
             return None
-        chunk = await asyncio.to_thread(self.audio.read_chunk, 0.2)
+        try:
+            chunk = await asyncio.to_thread(eng.read_chunk, 0.2)
+        except Exception:
+            await asyncio.sleep(0.05)
+            return None
         if chunk is None:
             return None
         now = time.time()
@@ -615,8 +645,12 @@ class MeetingController:
             return
         if self.recorder is not None:
             self.recorder.write_audio('ai', pcm)
-        if self.audio is not None:
-            await asyncio.to_thread(self.audio.play_pcm24k, pcm)
+        eng = self.audio
+        if eng is not None:
+            try:
+                await asyncio.to_thread(eng.play_pcm24k, pcm)
+            except Exception:
+                pass
 
     def _on_input_transcript(self, text: str, is_done: bool) -> None:
         if text and self._in_start is None:
@@ -677,6 +711,9 @@ class MeetingController:
         if request_response is None:
             request_response = bool(self.state.allow_speak)
         try:
+            if hasattr(session, 'send_text_cue'):
+                await session.send_text_cue(text, request_response=bool(request_response))
+                return
             if hasattr(session, 'send_client_content'):
                 from google.genai import types
 
@@ -685,6 +722,8 @@ class MeetingController:
                 return
             if hasattr(session, 'send_realtime_input'):
                 await session.send_realtime_input(text=text)
+                return
+            if request_response and getattr(self._live, 'is_response_active', False):
                 return
             await session.send(
                 json.dumps(
@@ -703,4 +742,3 @@ class MeetingController:
                 await session.send(json.dumps({'type': 'response.create'}))
         except Exception:
             pass
-

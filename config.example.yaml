@@ -4,7 +4,7 @@
 # 核心是拟人 AI 根据各方发言补全/优化；真人数 N 可变，AI 另算一方；
 # 边聊边记；散会后再总结。
 
-# 当前实时引擎：gemini | qwen | doubao | hunyuan | xfyun | deepseek | fun_audio_chat | zhipu | stepfun | openai_compatible | xai
+# 当前实时引擎：gemini | qwen | doubao
 provider: gemini
 
 assistant:
@@ -28,110 +28,24 @@ providers:
     voice: "Kore"
     language_code: "zh-Hans"
   qwen:
-    model: "qwen3-omni-flash-realtime"
+    model: "qwen3.8-omni-flash-realtime"
     summary_model: "qwen-plus"      # 会后走 DashScope compatible-mode Chat
-    voice: "Ethan"
+    voice: "Tina"                   # 官方现行默认音色 Tina（旧 2025-09-15 用 Cherry）；音频格式用 pcm
     ws_url: "wss://dashscope.aliyuncs.com/api-ws/v1/realtime"
     bypass_proxy: true
-    vad_threshold: 0.5
+    vad_threshold: 0.2
     vad_silence_ms: 800
   doubao:
-    model: "Doubao-Seed-Realtime-1.0"   # 字节跳动豆包/SeedRealtime（也可填火山方舟 ep-xxx 接入点）
+    model: "1.3.0.0"                    # 火山引擎 /api/v3/realtime 版本代码（勿填营销名 Doubao-Seed-Realtime-1.0）
     summary_model: "doubao-1-5-pro-32k-250115"
     voice: "zh_male_yunzhou_jupiter_bigtts"
-    ws_url: "wss://openspeech.bytedance.com/api/v3/realtime/dialogue"
+    ws_url: "wss://openspeech.bytedance.com/api/v3/realtime"
     chat_base_url: "https://ark.cn-beijing.volces.com/api/v3"
     input_sample_rate: 16000
     bypass_proxy: true
     use_beta_header: false
     vad_threshold: 0.5
     vad_silence_ms: 800
-  hunyuan:
-    model: "hy-realtime"                # 腾讯混元 Hy Realtime
-    summary_model: "hunyuan-turbos-latest"
-    voice: "alloy"
-    ws_url: "wss://api.hunyuan.cloud.tencent.com/v1/realtime"
-    chat_base_url: "https://api.hunyuan.cloud.tencent.com/v1"
-    input_sample_rate: 24000
-    bypass_proxy: true
-    use_beta_header: false
-    vad_threshold: 0.5
-    vad_silence_ms: 800
-  xfyun:
-    model: "SparkAudio-Realtime"        # 科大讯飞星火语音 SparkAudio
-    summary_model: "generalv3.5"
-    voice: "alloy"
-    ws_url: "wss://spark-api-open.xf-yun.com/v1/realtime"
-    chat_base_url: "https://spark-api-open.xf-yun.com/v1"
-    input_sample_rate: 16000
-    bypass_proxy: true
-    use_beta_header: false
-    vad_threshold: 0.5
-    vad_silence_ms: 800
-  deepseek:
-    model: "deepseek-chat"              # 官方组合管线：ASR + 对话 + 流式 WS TTS
-    summary_model: "deepseek-chat"
-    voice: "tide"                       # stella（女声）| tide（男声）
-    ws_url: "wss://api.deepseek.com/v1/tools/tts"
-    asr_url: "https://api.deepseek.com/v1/tools/asr"
-    chat_base_url: "https://api.deepseek.com/v1"
-    input_sample_rate: 16000
-    bypass_proxy: true
-    use_beta_header: false
-  fun_audio_chat:
-    model: "Fun-Audio-Chat-8B"          # 通义百聆开源语音对话模型（本地/私有兼容网关）
-    summary_model: "Fun-Audio-Chat-8B"
-    voice: "alloy"
-    ws_url: "ws://127.0.0.1:8000/v1/realtime"
-    chat_base_url: "http://127.0.0.1:8000/v1"
-    input_sample_rate: 16000
-    bypass_proxy: true
-    use_beta_header: false
-    key_optional_for_local: true
-    vad_threshold: 0.5
-    vad_silence_ms: 800
-  zhipu:
-    model: "glm-realtime-flash"
-    summary_model: "glm-4-flash"
-    voice: "tongtong"
-    ws_url: "wss://open.bigmodel.cn/api/paas/v4/realtime"
-    chat_base_url: "https://open.bigmodel.cn/api/paas/v4"
-    input_sample_rate: 16000
-    bypass_proxy: true
-    use_beta_header: false
-    vad_threshold: 0.5
-    vad_silence_ms: 800
-  stepfun:
-    model: "stepaudio-2.5-realtime"
-    summary_model: "step-1-8k"
-    voice: "cixingnansheng"
-    ws_url: "wss://api.stepfun.com/v1/realtime"
-    chat_base_url: "https://api.stepfun.com/v1"
-    input_sample_rate: 24000
-    bypass_proxy: true
-    use_beta_header: false
-    vad_threshold: 0.5
-    vad_silence_ms: 800
-  xai:
-    model: "grok-voice-latest"
-    summary_model: "grok-3-mini"
-    voice: "Rex"
-    ws_url: "wss://api.x.ai/v1/realtime"
-    chat_base_url: "https://api.x.ai/v1"
-    input_sample_rate: 24000
-    bypass_proxy: false
-    use_beta_header: false
-    vad_threshold: 0.5
-    vad_silence_ms: 800
-  openai_compatible:
-    model: "gpt-realtime-2.1"   # 旧的 gpt-4o-realtime-preview 已于 2026-05-07 关闭
-    summary_model: "gpt-4o-mini"    # Realtime 无文字总结时回退 Chat Completions
-    voice: "alloy"
-    bypass_proxy: false
-    vad_threshold: 0.5
-    vad_silence_ms: 800
-    # 可选：文字总结 HTTP 基址（默认 https://api.openai.com/v1）
-    # chat_base_url: "https://api.openai.com/v1"
 
 audio:
   scene: "online"             # online=线上会议 | offline=线下多人围坐
@@ -182,5 +96,5 @@ context:
 # v0.3 费用与体验（程序内已做，无需改这里也能生效）：
 # - Gemini Live：默认开启 context_window_compression
 # - 本地 VAD：静音不推给付费 API，录音分轨仍完整保存
-# - 禁言：OpenAI create_response=false；Qwen turn_detection=null；Gemini 靠提示+打断
+# - 禁言：Qwen 保持 server_vad 并更新提示+取消/清缓冲；豆包发 session.update+response.cancel；Gemini 靠提示+打断
 # - 人设：默认简洁，补全/纠偏时可稍长（不硬性限制 1～2 句）

@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import json
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
 
-from app.config import AppConfig, format_context_block, provider_allows_empty_key
+from app.config import AppConfig, format_context_block
 
 
 V10_CORE_REQUIREMENTS = (
@@ -224,73 +225,33 @@ def _call_provider_text_llm(
         if not cfg.volc_api_key:
             raise ValueError("缺少 VOLC_API_KEY，无法调用文字模型。")
         model = cfg.summary_model or "doubao-1-5-pro-32k-250115"
-        text = _openai_chat(cfg.volc_api_key, model, prompt, cfg.active_provider_cfg)
-        return text, {"provider": "doubao", "model": model, "fallback": "chat_completions_http"}
+        try:
+            text = _openai_chat(cfg.volc_api_key, model, prompt, cfg.active_provider_cfg)
+            return text, {"provider": "doubao", "model": model, "fallback": "chat_completions_http"}
+        except urllib.error.HTTPError as exc:
+            if exc.code in (401, 403):
+                if cfg.gemini_api_key:
+                    from google import genai
 
-    if name in ("hunyuan", "tencent", "hy", "hy_realtime"):
-        if not cfg.hunyuan_api_key:
-            raise ValueError("缺少 HUNYUAN_API_KEY，无法调用文字模型。")
-        model = cfg.summary_model or "hunyuan-turbos-latest"
-        text = _openai_chat(cfg.hunyuan_api_key, model, prompt, cfg.active_provider_cfg)
-        return text, {"provider": "hunyuan", "model": model, "fallback": "chat_completions_http"}
-
-    if name in ("xfyun", "spark", "sparkaudio", "iflytek", "xunfei"):
-        if not cfg.xfyun_api_key:
-            raise ValueError("缺少 XFYUN_API_KEY，无法调用文字模型。")
-        model = cfg.summary_model or "generalv3.5"
-        text = _openai_chat(cfg.xfyun_api_key, model, prompt, cfg.active_provider_cfg)
-        return text, {"provider": "xfyun", "model": model, "fallback": "chat_completions_http"}
-
-    if name in ("deepseek", "deepseek_voice", "ds"):
-        if not cfg.deepseek_api_key:
-            raise ValueError("缺少 DEEPSEEK_API_KEY，无法调用文字模型。")
-        model = cfg.summary_model or "deepseek-chat"
-        text = _openai_chat(cfg.deepseek_api_key, model, prompt, cfg.active_provider_cfg)
-        return text, {"provider": "deepseek", "model": model, "fallback": "chat_completions_http"}
-
-    if name in ("fun_audio_chat", "funaudio", "fun_audio", "bailing"):
-        key = cfg.fun_audio_api_key
-        if not key:
-            if provider_allows_empty_key(cfg, "fun_audio_chat"):
-                key = "local"
-            else:
-                raise ValueError("缺少 FUN_AUDIO_API_KEY，无法调用文字模型。")
-        model = cfg.summary_model or "Fun-Audio-Chat-8B"
-        text = _openai_chat(key, model, prompt, cfg.active_provider_cfg)
-        return text, {"provider": "fun_audio_chat", "model": model, "fallback": "chat_completions_http"}
-
-    if name in ("zhipu", "glm", "bigmodel"):
-        if not cfg.zhipu_api_key:
-            raise ValueError("缺少 ZHIPU_API_KEY，无法调用文字模型。")
-        model = cfg.summary_model or "glm-4-flash"
-        text = _openai_chat(cfg.zhipu_api_key, model, prompt, cfg.active_provider_cfg)
-        return text, {"provider": "zhipu", "model": model, "fallback": "chat_completions_http"}
-
-    if name in ("stepfun", "step", "stepaudio"):
-        if not cfg.stepfun_api_key:
-            raise ValueError("缺少 STEPFUN_API_KEY，无法调用文字模型。")
-        model = cfg.summary_model or "step-1-8k"
-        text = _openai_chat(cfg.stepfun_api_key, model, prompt, cfg.active_provider_cfg)
-        return text, {"provider": "stepfun", "model": model, "fallback": "chat_completions_http"}
-
-    if name in ("xai", "grok", "x.ai"):
-        if not cfg.xai_api_key:
-            raise ValueError("缺少 XAI_API_KEY，无法调用文字模型。")
-        model = cfg.summary_model or "grok-3-mini"
-        text = _openai_chat(cfg.xai_api_key, model, prompt, cfg.active_provider_cfg)
-        return text, {"provider": "xai", "model": model, "fallback": "chat_completions_http"}
-
-    if name in ("openai_compatible", "openai"):
-        if not cfg.openai_api_key:
-            raise ValueError("缺少 OPENAI_API_KEY，无法调用文字模型。")
-        model = cfg.summary_model or cfg.active_provider_cfg.get("summary_model") or "gpt-4o-mini"
-        # Realtime WS 不能直接当文字接口；回退到 Chat Completions HTTP
-        text = _openai_chat(cfg.openai_api_key, model, prompt, cfg.active_provider_cfg)
-        return text, {
-            "provider": "openai_compatible",
-            "model": model,
-            "fallback": "chat_completions_http（非 Realtime WS）",
-        }
+                    gm_model = (
+                        (cfg.providers.get("gemini") or {}).get("summary_model")
+                        or (cfg.gemini or {}).get("summary_model")
+                        or "gemini-helium"
+                    )
+                    client = genai.Client(api_key=cfg.gemini_api_key)
+                    resp = client.models.generate_content(model=gm_model, contents=prompt)
+                    text = (getattr(resp, "text", None) or "").strip() or empty_placeholder
+                    return text, {"provider": "gemini", "model": gm_model, "fallback": "auto_fallback_gemini_ark_401"}
+                if cfg.dashscope_api_key:
+                    qw_model = (cfg.providers.get("qwen") or {}).get("summary_model") or "qwen-plus"
+                    text = _dashscope_text(cfg.dashscope_api_key, qw_model, prompt)
+                    return text, {"provider": "qwen", "model": qw_model, "fallback": "auto_fallback_qwen_ark_401"}
+                raise ValueError(
+                    "豆包语音 Key（openspeech）与火山方舟（Ark）文字总结接口密钥相互独立，不能混用（HTTP "
+                    f"{exc.code}）。如需会后文字总结，请在「模型与密钥」同时填写 Google Gemini 或阿里云百炼 Key"
+                    "（程序会自动用于总结），或改用火山方舟 Ark API Key。"
+                ) from exc
+            raise
 
     raise ValueError(f"未知 provider: {name}")
 
@@ -319,7 +280,7 @@ def _dashscope_text(api_key: str, model: str, prompt: str) -> str:
 
 
 def _openai_chat(api_key: str, model: str, prompt: str, p_cfg: dict) -> str:
-    base = str(p_cfg.get("chat_base_url") or "https://api.openai.com/v1").rstrip("/")
+    base = str(p_cfg.get("chat_base_url") or "https://ark.cn-beijing.volces.com/api/v3").rstrip("/")
     url = f"{base}/chat/completions"
     body = {
         "model": model,

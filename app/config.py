@@ -29,15 +29,6 @@ class AppConfig:
     gemini_api_key: str = ""
     dashscope_api_key: str = ""
     volc_api_key: str = ""
-    hunyuan_api_key: str = ""
-    xfyun_api_key: str = ""
-    deepseek_api_key: str = ""
-    fun_audio_api_key: str = ""
-    zhipu_api_key: str = ""
-    stepfun_api_key: str = ""
-    xai_api_key: str = ""
-    openai_api_key: str = ""
-    openai_realtime_url: str = "wss://api.openai.com/v1/realtime"
     config_path: Path = ROOT / "config.yaml"
 
     @property
@@ -79,14 +70,6 @@ class AppConfig:
             "gemini": "Google Gemini Live",
             "qwen": "阿里云百炼 Qwen Realtime",
             "doubao": "字节跳动 豆包 Realtime",
-            "hunyuan": "腾讯 混元 Hy Realtime",
-            "xfyun": "科大讯飞 星火语音 SparkAudio",
-            "deepseek": "DeepSeek 语音助手",
-            "fun_audio_chat": "通义百聆 Fun-Audio-Chat-8B",
-            "zhipu": "智谱清言 GLM-Realtime",
-            "stepfun": "阶跃星辰 Step-Audio Realtime",
-            "xai": "xAI Grok Voice Realtime",
-            "openai_compatible": "OpenAI / 兼容 Realtime",
         }
         return mapping.get(name, self.provider)
 
@@ -100,8 +83,6 @@ class AppConfig:
 
     def require_key_for_provider(self) -> None:
         name = normalize_provider(self.provider)
-        if provider_allows_empty_key(self, name):
-            return
         env_name = KEY_ENV.get(name, "API_KEY")
         if not key_for_provider(self, name):
             raise RuntimeError(f"当前 provider={name}，但未配置 {env_name}")
@@ -111,28 +92,12 @@ KEY_ENV = {
     "gemini": "GEMINI_API_KEY",
     "qwen": "DASHSCOPE_API_KEY",
     "doubao": "VOLC_API_KEY",
-    "hunyuan": "HUNYUAN_API_KEY",
-    "xfyun": "XFYUN_API_KEY",
-    "deepseek": "DEEPSEEK_API_KEY",
-    "fun_audio_chat": "FUN_AUDIO_API_KEY",
-    "zhipu": "ZHIPU_API_KEY",
-    "stepfun": "STEPFUN_API_KEY",
-    "openai_compatible": "OPENAI_API_KEY",
-    "xai": "XAI_API_KEY",
 }
 
 PROVIDER_CHOICES = [
     ("gemini", "Google Gemini Live（默认）"),
     ("qwen", "阿里云百炼 Qwen（国内）"),
     ("doubao", "字节跳动 豆包 Realtime（火山引擎）"),
-    ("hunyuan", "腾讯 混元 Hy Realtime（腾讯云）"),
-    ("xfyun", "科大讯飞 星火语音 SparkAudio（国内）"),
-    ("deepseek", "DeepSeek 语音助手（ASR+对话+TTS）"),
-    ("fun_audio_chat", "通义百聆 Fun-Audio-Chat-8B（开源/本地）"),
-    ("zhipu", "智谱清言 GLM-Realtime（国内）"),
-    ("stepfun", "阶跃星辰 Step-Audio（国内）"),
-    ("openai_compatible", "OpenAI 或兼容接口"),
-    ("xai", "xAI Grok Voice（海外）"),
 ]
 
 DEFAULT_PROVIDER_META: dict[str, dict[str, Any]] = {
@@ -143,118 +108,22 @@ DEFAULT_PROVIDER_META: dict[str, dict[str, Any]] = {
         "language_code": "zh-Hans",
     },
     "qwen": {
-        "model": "qwen3-omni-flash-realtime",
+        "model": "qwen3.8-omni-flash-realtime",
         "summary_model": "qwen-plus",
-        "voice": "Ethan",
+        "voice": "Tina",
         "ws_url": "wss://dashscope.aliyuncs.com/api-ws/v1/realtime",
         "bypass_proxy": True,
-        "vad_threshold": 0.5,
+        "vad_threshold": 0.2,
         "vad_silence_ms": 800,
     },
     "doubao": {
-        "model": "Doubao-Seed-Realtime-1.0",
+        "model": "1.3.0.0",
         "summary_model": "doubao-1-5-pro-32k-250115",
         "voice": "zh_male_yunzhou_jupiter_bigtts",
-        "ws_url": "wss://openspeech.bytedance.com/api/v3/realtime/dialogue",
+        "ws_url": "wss://openspeech.bytedance.com/api/v3/realtime",
         "chat_base_url": "https://ark.cn-beijing.volces.com/api/v3",
         "input_sample_rate": 16000,
         "bypass_proxy": True,
-        "use_beta_header": False,
-        "vad_threshold": 0.5,
-        "vad_silence_ms": 800,
-    },
-    "hunyuan": {
-        "model": "hy-realtime",
-        "summary_model": "hunyuan-turbos-latest",
-        "voice": "alloy",
-        "ws_url": "wss://api.hunyuan.cloud.tencent.com/v1/realtime",
-        "chat_base_url": "https://api.hunyuan.cloud.tencent.com/v1",
-        "input_sample_rate": 24000,
-        "bypass_proxy": True,
-        "use_beta_header": False,
-        "vad_threshold": 0.5,
-        "vad_silence_ms": 800,
-    },
-    "xfyun": {
-        "model": "SparkAudio-Realtime",
-        "summary_model": "generalv3.5",
-        "voice": "alloy",
-        "ws_url": "wss://spark-api-open.xf-yun.com/v1/realtime",
-        "chat_base_url": "https://spark-api-open.xf-yun.com/v1",
-        "input_sample_rate": 16000,
-        "bypass_proxy": True,
-        "use_beta_header": False,
-        "vad_threshold": 0.5,
-        "vad_silence_ms": 800,
-    },
-    "deepseek": {
-        "model": "deepseek-chat",
-        "summary_model": "deepseek-chat",
-        "voice": "tide",
-        "ws_url": "wss://api.deepseek.com/v1/tools/tts",
-        "asr_url": "https://api.deepseek.com/v1/tools/asr",
-        "chat_base_url": "https://api.deepseek.com/v1",
-        "input_sample_rate": 16000,
-        "bypass_proxy": True,
-        "use_beta_header": False,
-    },
-    "fun_audio_chat": {
-        "model": "Fun-Audio-Chat-8B",
-        "summary_model": "Fun-Audio-Chat-8B",
-        "voice": "alloy",
-        "ws_url": "ws://127.0.0.1:8000/v1/realtime",
-        "chat_base_url": "http://127.0.0.1:8000/v1",
-        "input_sample_rate": 16000,
-        "bypass_proxy": True,
-        "use_beta_header": False,
-        "key_optional_for_local": True,
-        "vad_threshold": 0.5,
-        "vad_silence_ms": 800,
-    },
-    "zhipu": {
-        "model": "glm-realtime-flash",
-        "summary_model": "glm-4-flash",
-        "voice": "tongtong",
-        "ws_url": "wss://open.bigmodel.cn/api/paas/v4/realtime",
-        "chat_base_url": "https://open.bigmodel.cn/api/paas/v4",
-        "input_sample_rate": 16000,
-        "bypass_proxy": True,
-        "use_beta_header": False,
-        "vad_threshold": 0.5,
-        "vad_silence_ms": 800,
-    },
-    "stepfun": {
-        "model": "stepaudio-2.5-realtime",
-        "summary_model": "step-1-8k",
-        "voice": "cixingnansheng",
-        "ws_url": "wss://api.stepfun.com/v1/realtime",
-        "chat_base_url": "https://api.stepfun.com/v1",
-        "input_sample_rate": 24000,
-        "bypass_proxy": True,
-        "use_beta_header": False,
-        "vad_threshold": 0.5,
-        "vad_silence_ms": 800,
-    },
-    "openai_compatible": {
-        "model": "gpt-realtime-2.1",
-        "summary_model": "gpt-4o-mini",
-        "voice": "alloy",
-        "ws_url": "wss://api.openai.com/v1/realtime",
-        "chat_base_url": "https://api.openai.com/v1",
-        "input_sample_rate": 24000,
-        "bypass_proxy": False,
-        "use_beta_header": True,
-        "vad_threshold": 0.5,
-        "vad_silence_ms": 800,
-    },
-    "xai": {
-        "model": "grok-voice-latest",
-        "summary_model": "grok-3-mini",
-        "voice": "Rex",
-        "ws_url": "wss://api.x.ai/v1/realtime",
-        "chat_base_url": "https://api.x.ai/v1",
-        "input_sample_rate": 24000,
-        "bypass_proxy": False,
         "use_beta_header": False,
         "vad_threshold": 0.5,
         "vad_silence_ms": 800,
@@ -268,22 +137,6 @@ def normalize_provider(name: str) -> str:
         return "qwen"
     if n in ("volc", "volcengine", "bytedance", "seedrealtime", "doubao_realtime"):
         return "doubao"
-    if n in ("tencent", "hy", "hy_realtime", "hunyuan_realtime"):
-        return "hunyuan"
-    if n in ("spark", "sparkaudio", "iflytek", "xunfei"):
-        return "xfyun"
-    if n in ("deepseek_voice", "ds"):
-        return "deepseek"
-    if n in ("funaudio", "fun_audio", "bailing", "fun-audio-chat-8b", "fun_audio_chat_8b"):
-        return "fun_audio_chat"
-    if n in ("glm", "bigmodel"):
-        return "zhipu"
-    if n in ("step", "stepaudio"):
-        return "stepfun"
-    if n in ("grok", "x.ai"):
-        return "xai"
-    if n in ("openai",):
-        return "openai_compatible"
     if n not in KEY_ENV:
         return "gemini"
     return n
@@ -297,27 +150,6 @@ def default_model_for_provider(provider: str) -> str:
 def default_ws_url_for_provider(provider: str) -> str:
     n = normalize_provider(provider)
     return str(DEFAULT_PROVIDER_META.get(n, {}).get("ws_url") or "")
-
-
-def provider_allows_empty_key(
-    cfg: "AppConfig",
-    provider: str | None = None,
-    ws_url_override: str = "",
-) -> bool:
-    """本地部署的开源语音模型（如 Fun-Audio-Chat-8B 连接本机 127.0.0.1 / localhost）允许免填 API Key。"""
-    n = normalize_provider(provider or cfg.provider)
-    if n != "fun_audio_chat":
-        return False
-    pblock = dict(DEFAULT_PROVIDER_META.get(n) or {})
-    pblock.update(dict((cfg.providers or {}).get(n) or {}))
-    url = (ws_url_override or "").strip() or str(pblock.get("ws_url") or "")
-    low = url.lower()
-    return low.startswith((
-        "ws://127.0.0.1",
-        "ws://localhost",
-        "http://127.0.0.1",
-        "http://localhost",
-    ))
 
 
 def _clean_key(value: str | None) -> str:
@@ -336,21 +168,7 @@ def key_for_provider(cfg: "AppConfig", provider: str | None = None) -> str:
         return cfg.dashscope_api_key
     if n == "doubao":
         return cfg.volc_api_key
-    if n == "hunyuan":
-        return cfg.hunyuan_api_key
-    if n == "xfyun":
-        return cfg.xfyun_api_key
-    if n == "deepseek":
-        return cfg.deepseek_api_key
-    if n == "fun_audio_chat":
-        return cfg.fun_audio_api_key
-    if n == "zhipu":
-        return cfg.zhipu_api_key
-    if n == "stepfun":
-        return cfg.stepfun_api_key
-    if n == "xai":
-        return cfg.xai_api_key
-    return cfg.openai_api_key
+    return ""
 
 
 def _read_env_lines(path: Path) -> list[str]:
@@ -451,17 +269,6 @@ def load_config(config_path: str | Path | None = None) -> AppConfig:
         gemini_api_key=_clean_key(os.environ.get("GEMINI_API_KEY")),
         dashscope_api_key=_clean_key(os.environ.get("DASHSCOPE_API_KEY")),
         volc_api_key=_clean_key(os.environ.get("VOLC_API_KEY")),
-        hunyuan_api_key=_clean_key(os.environ.get("HUNYUAN_API_KEY")),
-        xfyun_api_key=_clean_key(os.environ.get("XFYUN_API_KEY")),
-        deepseek_api_key=_clean_key(os.environ.get("DEEPSEEK_API_KEY")),
-        fun_audio_api_key=_clean_key(os.environ.get("FUN_AUDIO_API_KEY")),
-        zhipu_api_key=_clean_key(os.environ.get("ZHIPU_API_KEY")),
-        stepfun_api_key=_clean_key(os.environ.get("STEPFUN_API_KEY")),
-        xai_api_key=_clean_key(os.environ.get("XAI_API_KEY")),
-        openai_api_key=_clean_key(os.environ.get("OPENAI_API_KEY")),
-        openai_realtime_url=(
-            os.environ.get("OPENAI_REALTIME_URL") or "wss://api.openai.com/v1/realtime"
-        ).strip(),
         config_path=path,
     )
 

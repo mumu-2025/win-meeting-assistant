@@ -17,7 +17,6 @@ from app.audio.engine import (
     float_to_pcm16,
     resample_mono,
 )
-from app.providers.openai_realtime import OpenAICompatibleRealtimeProvider, _pcm16_resample_bytes
 from app.state import AppState
 
 
@@ -31,14 +30,6 @@ def test_resample_down_length_and_energy():
     assert abs(len(out) - dst_rate) <= 2
     # Energy should remain meaningful (not collapsed)
     assert float(np.sqrt(np.mean(out**2))) > 0.1
-
-
-def test_resample_up_openai_bytes():
-    samples = TARGET_IN_RATE // 10  # 100ms
-    pcm16 = float_to_pcm16(np.zeros(samples, dtype=np.float32))
-    out = _pcm16_resample_bytes(pcm16, TARGET_IN_RATE, TARGET_OUT_RATE)
-    expected = int(round(samples * TARGET_OUT_RATE / TARGET_IN_RATE))
-    assert len(out) // 2 == expected
 
 
 def test_loopback_gate_on_mock_play():
@@ -57,16 +48,6 @@ def test_loopback_gate_on_mock_play():
         assert int(np.max(np.abs(loop))) == 0
     finally:
         eng.close()
-
-
-def test_openai_turn_detection_create_response_flag():
-    st = AppState(allow_speak=False)
-    p = OpenAICompatibleRealtimeProvider("sk-test", "wss://api.openai.com/v1/realtime", {}, st)
-    td_off = p._turn_detection(False)
-    td_on = p._turn_detection(True)
-    assert td_off["create_response"] is False
-    assert td_on["create_response"] is True
-    assert p.ga is True
 
 
 def test_local_vad_skips_silence_keeps_recording_path():
@@ -110,8 +91,6 @@ def test_local_vad_skips_silence_keeps_recording_path():
 
 if __name__ == "__main__":
     test_resample_down_length_and_energy()
-    test_resample_up_openai_bytes()
     test_loopback_gate_on_mock_play()
-    test_openai_turn_detection_create_response_flag()
     test_local_vad_skips_silence_keeps_recording_path()
     print("test_audio_v03: PASS")

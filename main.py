@@ -132,14 +132,6 @@ def main() -> int:
         cfg.gemini_api_key = new.gemini_api_key
         cfg.dashscope_api_key = new.dashscope_api_key
         cfg.volc_api_key = new.volc_api_key
-        cfg.hunyuan_api_key = new.hunyuan_api_key
-        cfg.xfyun_api_key = new.xfyun_api_key
-        cfg.deepseek_api_key = new.deepseek_api_key
-        cfg.fun_audio_api_key = new.fun_audio_api_key
-        cfg.zhipu_api_key = new.zhipu_api_key
-        cfg.stepfun_api_key = new.stepfun_api_key
-        cfg.xai_api_key = new.xai_api_key
-        cfg.openai_api_key = new.openai_api_key
         cfg.audio = new.audio
         state.provider = cfg.provider
         state.provider_label = cfg.provider_label

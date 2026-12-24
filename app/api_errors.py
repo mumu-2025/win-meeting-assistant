@@ -15,19 +15,22 @@ CAUSES: dict[str, tuple[str, str]] = {
     "missing_key": ("没有填写 API Key", "请在「模型与密钥」里填写当前模型的 API Key 并保存。"),
     "invalid_key": ("API Key 无效或填写错误", "请检查 Key 是否复制完整、有没有多余空格，以及这个 Key 是不是当前所选服务商的 Key。"),
     "no_permission": ("这个 Key 没有权限", "Key 本身可能有效，但没有开通这个模型或接口的权限。请到服务商控制台检查 Key 的权限和可用模型。"),
-    "model_not_found": ("模型名称不存在或已下线", "服务方找不到程序要连接的模型。可能是模型名称写错，或该模型已经下线。请查看 README 里的模型说明。"),
+    "model_not_found": ("模型名称不存在或已下线", "服务方找不到程序要连接的模型。请核对服务商接口实际要求的模型版本号（例如豆包 /api/v3/realtime 需填 1.3.0.0，勿填营销名）。请查看 README 里的模型说明。"),
     "no_realtime": ("所选模型不支持实时语音对话", "这个模型可能只能文字对话。会中对话需要支持实时语音的模型，请查看「模型与密钥」里的说明。"),
     "billing": ("账户或计费没有开通这个 API", "请到服务商控制台检查账户是否已开通该 API、是否已开通计费或充值、是否欠费。"),
     "quota": ("额度用完或请求过于频繁", "可能是免费额度或账户余额用完，或短时间内请求太多。请稍后重试，或到控制台查看额度和余额。"),
     "region": ("网络或地区受限", "服务方拒绝了当前网络或所在地区的访问，或网络无法连到服务方。可以检查网络、代理或 VPN 所在地区后重试。"),
     "endpoint": ("接口地址不匹配", "程序连接的接口地址不对，或这个地址不提供实时语音接口。请检查接口地址设置。"),
-    "server": ("服务方服务器出错", "服务方暂时出错，稍后会自动重试。"),
+    "bad_request": ("请求参数或协议格式不被服务方接受", "请核对模型型号、接口地址或确认已使用最新版程序；详情见下方服务方原文。"),
+    "server": ("服务方服务器出错或连接超时", "服务方暂时出错或空闲超时，程序将自动重连。"),
     "network": ("网络连接失败", "无法连接到服务方。请检查网络、代理或防火墙后重试。"),
     "unknown": ("无法确定原因", "服务方返回的信息不能确定具体原因，下面是原文。"),
 }
 
-# 这些原因重试也不会好，不再反复重连
-PERMANENT = {"missing_key", "invalid_key", "no_permission", "model_not_found", "no_realtime", "billing", "region", "endpoint"}
+# 这些原因重试也不会好，不再反复重连。
+# bad_request（4xx 参数/协议错误，如豆包 45000000 "event_type is empty"）重试无意义，
+# 会无限占满服务端并发配额导致越连越失败，应停止重连并提示核对配置。
+PERMANENT = {"missing_key", "invalid_key", "no_permission", "model_not_found", "no_realtime", "billing", "region", "endpoint", "bad_request"}
 
 
 def _text_of(exc: BaseException) -> tuple[int | None, str]:
@@ -82,25 +85,9 @@ def classify(exc: BaseException) -> tuple[str, int | None, str]:
         "缺少 gemini_api_key",
         "缺少 dashscope_api_key",
         "缺少 volc_api_key",
-        "缺少 hunyuan_api_key",
-        "缺少 xfyun_api_key",
-        "缺少 deepseek_api_key",
-        "缺少 fun_audio_api_key",
-        "缺少 zhipu_api_key",
-        "缺少 stepfun_api_key",
-        "缺少 xai_api_key",
-        "缺少 openai_api_key",
         "未配置 gemini_api_key",
-        "未配置 openai_api_key",
         "未配置 dashscope_api_key",
         "未配置 volc_api_key",
-        "未配置 hunyuan_api_key",
-        "未配置 xfyun_api_key",
-        "未配置 deepseek_api_key",
-        "未配置 fun_audio_api_key",
-        "未配置 zhipu_api_key",
-        "未配置 stepfun_api_key",
-        "未配置 xai_api_key",
         "还没有填写当前模型的 api key",
     ):
         cause = "missing_key"
@@ -114,7 +101,7 @@ def classify(exc: BaseException) -> tuple[str, int | None, str]:
              "does not support realtime", "not supported with the realtime", "不支持"):
         cause = "no_realtime"
     elif has("model_not_found", "model not found", "model not exist", "model does not exist", "does not exist or you do not have access",
-             "is not found for api version", "unknown model", "invalid model", "model_not_exist"):
+             "is not found for api version", "unknown model", "invalid model", "model_not_exist", "illegalmodel", "illegal model"):
         if status == 404 or has("model"):
             cause = "model_not_found"
     elif has("insufficient_quota", "exceeded your current quota", "quota", "rate limit", "rate_limit", "resource_exhausted",
@@ -122,6 +109,17 @@ def classify(exc: BaseException) -> tuple[str, int | None, str]:
         cause = "quota"
     elif has("billing", "payment", "not enabled", "not activated", "has not been used", "disabled", "free tier", "balance"):
         cause = "billing"
+    elif has("receive batching backend response failed", "client inactivity", "session closed due to client inactivity"):
+        cause = "server"
+    elif has(
+        "bad request",
+        "event_type is empty",
+        "unknown event name",
+        "45000000",
+        "invalidparameter",
+        "invalid_parameter",
+    ) or (has("voice") and has("not supported")):
+        cause = "bad_request"
     elif has("permission", "forbidden", "access denied", "accessdenied", "not authorized", "permission_denied"):
         cause = "no_permission"
 

@@ -170,7 +170,15 @@ def start_api_server(
     host: str,
     port: int,
 ) -> tuple[uvicorn.Server, threading.Thread]:
-    config = uvicorn.Config(app, host=host, port=port, log_level="warning", access_log=False)
+    # pythonw.exe 无控制台时 sys.stderr 为 None，传 log_config=None 避免 uvicorn 初始化 formatter 失败。
+    config = uvicorn.Config(
+        app,
+        host=host,
+        port=port,
+        log_level="warning",
+        access_log=False,
+        log_config=None,
+    )
     server = uvicorn.Server(config)
 
     def _run() -> None:

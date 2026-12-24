@@ -261,14 +261,13 @@ def test_ui_v11_controls_and_no_truncation():
     expected_tpls = {lbl for _k, lbl in SUMMARY_TEMPLATE_CHOICES}
     assert any(expected_tpls.issubset(set(vals)) for vals in combo_values), combo_values
 
-    # All v1.1 buttons rendered without truncation or right-edge overflow
+    # All v1.1 buttons rendered without truncation or right-edge overflow (v1.6 removed ＋ 开启下一场会议)
     must_fit = (
         "历史会议",
         "会议背景/术语",
         "三方互听说明",
         "▶ 开始会议",
         "■ 结束会议并总结",
-        "＋ 开启下一场会议",
         "打开总结文件夹",
         "★ 标重点",
         "说话人改名",

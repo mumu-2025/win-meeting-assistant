@@ -24,7 +24,7 @@ def main() -> int:
     # 置空而不是删除：本机 .env 里即使保存过 Key，测试也按“没有 Key”运行
     env["GEMINI_API_KEY"] = ""
     env["DASHSCOPE_API_KEY"] = ""
-    env["OPENAI_API_KEY"] = ""
+    env["VOLC_API_KEY"] = ""
 
     proc = subprocess.Popen(
         [str(PY), "main.py", "--no-ui", "--mock-audio"],

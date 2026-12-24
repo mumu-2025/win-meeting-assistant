@@ -96,6 +96,10 @@ class PeriodicAnalyzer:
 
     def stop(self) -> None:
         self._stop.set()
+        t = self._thread
+        self._thread = None
+        if t is not None and t.is_alive() and t is not threading.current_thread():
+            t.join(timeout=6.0)
 
     def _run(self) -> None:
         while not self._stop.wait(self.interval):

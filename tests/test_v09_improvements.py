@@ -24,22 +24,14 @@ def test_windows_ui_font():
         assert "YaHei" in name or "Segoe" in name, f"unexpected Windows UI font: {name!r}"
 
 
-def test_six_realtime_providers_factory_and_persistence():
+def test_three_realtime_providers_factory_and_persistence():
     keys = [val for val, _lbl in PROVIDER_CHOICES]
-    assert {"gemini", "qwen", "zhipu", "stepfun", "openai_compatible", "xai"}.issubset(set(keys)), keys
+    assert keys == ["gemini", "qwen", "doubao"], keys
 
     cfg = load_config(ROOT / "config.example.yaml")
     cfg.gemini_api_key = "test-g"
     cfg.dashscope_api_key = "test-q"
     cfg.volc_api_key = "test-v"
-    cfg.hunyuan_api_key = "test-h"
-    cfg.xfyun_api_key = "test-xf"
-    cfg.deepseek_api_key = "test-ds"
-    cfg.fun_audio_api_key = ""
-    cfg.zhipu_api_key = "test-z"
-    cfg.stepfun_api_key = "test-s"
-    cfg.xai_api_key = "test-x"
-    cfg.openai_api_key = "test-o"
     st = AppState()
 
     for prov in keys:
@@ -47,8 +39,8 @@ def test_six_realtime_providers_factory_and_persistence():
         p = create_realtime_provider(cfg, st)
         assert p.name == prov, (prov, p.name)
 
-    # New providers report clear Chinese prompt when API key is missing
-    for prov in ("zhipu", "stepfun", "xai"):
+    # All three providers report clear Chinese prompt when API key is missing
+    for prov in ("gemini", "qwen", "doubao"):
         ok, msg = test_provider_connection(cfg, prov, "")
         assert ok is False and "API Key" in msg, (prov, msg)
 
@@ -59,14 +51,14 @@ def test_six_realtime_providers_factory_and_persistence():
             (ROOT / "config.example.yaml").read_text(encoding="utf-8"), encoding="utf-8"
         )
         save_local_settings(
-            "zhipu",
+            "qwen",
             {},
             root=root,
-            provider_cfg_updates={"model": "glm-realtime-custom"},
+            provider_cfg_updates={"model": "qwen-realtime-custom"},
         )
         loaded = load_config(root / "config.yaml")
-        assert loaded.provider == "zhipu"
-        assert loaded.live_model == "glm-realtime-custom"
+        assert loaded.provider == "qwen"
+        assert loaded.live_model == "qwen-realtime-custom"
 
 
 def test_ui_v09_no_button_truncation_and_dpi():
@@ -133,6 +125,6 @@ def test_ui_v09_no_button_truncation_and_dpi():
 
 if __name__ == "__main__":
     test_windows_ui_font()
-    test_six_realtime_providers_factory_and_persistence()
+    test_three_realtime_providers_factory_and_persistence()
     test_ui_v09_no_button_truncation_and_dpi()
     print("test_v09_improvements: PASS")

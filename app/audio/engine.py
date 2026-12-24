@@ -14,6 +14,12 @@ TARGET_IN_RATE = 16000
 TARGET_OUT_RATE = 24000
 LOOPBACK_GATE_TAIL_SEC = 0.4
 
+# Windows WASAPI 常用可接受采样率：设备报告速率无效时按此阶梯回退重试
+_SAFE_RATES = (48000, 44100, 16000, 8000, 96000)
+# PortAudio 错误码
+_PA_INVALID_SAMPLE_RATE = -9997
+_PA_UNANTICIPATED_HOST_ERROR = -9999
+
 
 def _lowpass_ma(audio: np.ndarray, src_rate: int, cutoff_hz: float) -> np.ndarray:
     """Cheap moving-average low-pass before downsampling (anti-alias)."""
@@ -122,6 +128,53 @@ def _should_gate_mic_echo(
         return False
     barge_in_thr = max(0.08, min(0.35, play_rms_norm * 0.75))
     return mic_rms_norm < barge_in_thr
+
+
+def _coerce_rate(value, default: int = 48000) -> int:
+    """把设备报告的采样率规整成合理整数；0/None/离谱值回退到默认。"""
+    try:
+        rate = int(value)
+    except (TypeError, ValueError):
+        return default
+    if rate < 4000 or rate > 384000:
+        return default
+    return rate
+
+
+def _rate_candidates(rate: int) -> list[int]:
+    out: list[int] = []
+    for r in (rate, *_SAFE_RATES):
+        r = _coerce_rate(r)
+        if r not in out:
+            out.append(r)
+    return out
+
+
+def _open_audio_stream(pa, pyaudio, *, rate, frame_ms, **kwargs):
+    """打开音频流；WASAPI 拒绝设备报告速率时按安全阶梯回退重试。
+
+    仅对 paInvalidSampleRate(-9997) 与 paUnanticipatedHostError(-9999)
+    这两种可恢复错误做回退，其余错误直接抛出。返回 (stream, actual_rate)。
+    frame_ms<=0 时不传 frames_per_buffer，交给 PortAudio 自选。
+    """
+    candidates = _rate_candidates(rate)
+    last_exc = None
+    for r in candidates:
+        open_kwargs = dict(kwargs)
+        fpb = open_kwargs.pop("frames_per_buffer", None)
+        if frame_ms > 0 and not fpb:
+            fpb = max(1, int(r * frame_ms / 1000))
+        if fpb:
+            open_kwargs["frames_per_buffer"] = fpb
+        try:
+            return pa.open(format=pyaudio.paInt16, rate=r, **open_kwargs), r
+        except OSError as exc:
+            last_exc = exc
+            if getattr(exc, "errno", 0) not in (_PA_INVALID_SAMPLE_RATE, _PA_UNANTICIPATED_HOST_ERROR):
+                raise
+    if last_exc is not None:
+        raise last_exc
+    raise RuntimeError("无法打开音频流")
 
 
 class MockAudioEngine(AudioEngine):
@@ -275,6 +328,8 @@ class WindowsAudioEngine(AudioEngine):
         self._meeting_out_rate = TARGET_IN_RATE
         self._meeting_out_channels = 1
         self._play_lock = threading.Lock()
+        self._close_lock = threading.Lock()
+        self._closed = False
         self._loop_gate_until = 0.0
         self._play_rms = 0.0
 
@@ -287,42 +342,47 @@ class WindowsAudioEngine(AudioEngine):
         mic_idx, self._mic_rate, self._mic_channels = self._find_mic(pa)
         out_idx, self._out_rate = self._find_output(pa)
 
-        mic_frames = max(1, int(self._mic_rate * self.frame_ms / 1000))
-        self._mic_stream = pa.open(
-            format=self.pyaudio.paInt16,
-            channels=self._mic_channels,
+        self._mic_stream, self._mic_rate = _open_audio_stream(
+            pa, self.pyaudio,
             rate=self._mic_rate,
+            frame_ms=self.frame_ms,
+            channels=self._mic_channels,
             input=True,
             input_device_index=mic_idx,
-            frames_per_buffer=mic_frames,
         )
 
         if self.capture_mode != "mic_only":
             loop_idx, self._loop_rate, self._loop_channels = self._find_loopback(pa)
-            loop_frames = max(1, int(self._loop_rate * self.frame_ms / 1000))
-            open_kwargs = dict(
-                format=self.pyaudio.paInt16,
-                channels=self._loop_channels,
-                rate=self._loop_rate,
-                input=True,
-                input_device_index=loop_idx,
-                frames_per_buffer=loop_frames,
-            )
             # Newer PyAudioWPatch: silence_on_idle avoids blocking when speakers are quiet.
             try:
-                self._loop_stream = pa.open(**open_kwargs, silence_on_idle=True)  # type: ignore[call-arg]
+                self._loop_stream, self._loop_rate = _open_audio_stream(
+                    pa, self.pyaudio,
+                    rate=self._loop_rate,
+                    frame_ms=self.frame_ms,
+                    channels=self._loop_channels,
+                    input=True,
+                    input_device_index=loop_idx,
+                    silence_on_idle=True,
+                )
             except TypeError:
-                self._loop_stream = pa.open(**open_kwargs)
+                self._loop_stream, self._loop_rate = _open_audio_stream(
+                    pa, self.pyaudio,
+                    rate=self._loop_rate,
+                    frame_ms=self.frame_ms,
+                    channels=self._loop_channels,
+                    input=True,
+                    input_device_index=loop_idx,
+                )
 
         out_info = pa.get_device_info_by_index(out_idx) if out_idx is not None else pa.get_default_output_device_info()
         self._out_channels = max(1, min(2, int(out_info.get("maxOutputChannels") or 1)))
-        self._out_stream = pa.open(
-            format=self.pyaudio.paInt16,
-            channels=self._out_channels,
+        self._out_stream, self._out_rate = _open_audio_stream(
+            pa, self.pyaudio,
             rate=self._out_rate,
+            frame_ms=self.frame_ms,
+            channels=self._out_channels,
             output=True,
             output_device_index=out_idx,
-            frames_per_buffer=max(1, int(self._out_rate * self.frame_ms / 1000)),
         )
 
         # 可选：线上会议送音桥接（把「本机麦克风 + 阿明」混音送到虚拟声卡如 CABLE Input）
@@ -331,15 +391,15 @@ class WindowsAudioEngine(AudioEngine):
             if m_idx is not None and m_idx != out_idx:
                 try:
                     m_info = pa.get_device_info_by_index(m_idx)
-                    self._meeting_out_rate = int(m_info.get("defaultSampleRate") or TARGET_IN_RATE)
+                    self._meeting_out_rate = _coerce_rate(m_info.get("defaultSampleRate"))
                     self._meeting_out_channels = max(1, min(2, int(m_info.get("maxOutputChannels") or 1)))
-                    self._meeting_out_stream = pa.open(
-                        format=self.pyaudio.paInt16,
-                        channels=self._meeting_out_channels,
+                    self._meeting_out_stream, self._meeting_out_rate = _open_audio_stream(
+                        pa, self.pyaudio,
                         rate=self._meeting_out_rate,
+                        frame_ms=self.frame_ms,
+                        channels=self._meeting_out_channels,
                         output=True,
                         output_device_index=m_idx,
-                        frames_per_buffer=max(1, int(self._meeting_out_rate * self.frame_ms / 1000)),
                     )
                     print(f"[音频] 已启用会议送音桥接：{m_info.get('name')}")
                 except Exception as exc:
@@ -374,18 +434,18 @@ class WindowsAudioEngine(AudioEngine):
                 info = pa.get_device_info_by_index(idx)
                 return (
                     int(info["index"]),
-                    int(info.get("defaultSampleRate") or TARGET_IN_RATE),
+                    _coerce_rate(info.get("defaultSampleRate")),
                     int(info.get("maxInputChannels") or 1),
                 )
         default = pa.get_default_input_device_info()
-        return int(default["index"]), int(default["defaultSampleRate"]), int(default["maxInputChannels"] or 1)
+        return int(default["index"]), _coerce_rate(default.get("defaultSampleRate")), int(default.get("maxInputChannels") or 1)
 
     def _find_output(self, pa) -> tuple[int | None, int]:
         if self.output_device_keyword:
             idx = _match_device_index(pa, self.pyaudio, self.output_device_keyword, is_input=False)
             if idx is not None:
                 info = pa.get_device_info_by_index(idx)
-                return int(info["index"]), int(info.get("defaultSampleRate") or TARGET_OUT_RATE)
+                return int(info["index"]), _coerce_rate(info.get("defaultSampleRate"))
         info = pa.get_default_output_device_info()
         # 若默认输出恰好是虚拟声卡且同时启用了送入会议桥接，自动避开改选物理扬声器作为本机听音。
         if self.meeting_output_device_keyword and _is_virtual_audio_device(str(info.get("name", ""))):
@@ -394,8 +454,8 @@ class WindowsAudioEngine(AudioEngine):
                     alt = _match_device_index(pa, self.pyaudio, dev_name, is_input=False)
                     if alt is not None:
                         alt_info = pa.get_device_info_by_index(alt)
-                        return int(alt_info["index"]), int(alt_info.get("defaultSampleRate") or TARGET_OUT_RATE)
-        return int(info["index"]), int(info.get("defaultSampleRate") or TARGET_OUT_RATE)
+                        return int(alt_info["index"]), _coerce_rate(alt_info.get("defaultSampleRate"))
+        return int(info["index"]), _coerce_rate(info.get("defaultSampleRate"))
 
     def _find_loopback(self, pa) -> tuple[int, int, int]:
         try:
@@ -404,6 +464,8 @@ class WindowsAudioEngine(AudioEngine):
             raise RuntimeError("当前系统没有 WASAPI，无法系统内录。") from exc
         default_out = pa.get_device_info_by_index(int(wasapi_info["defaultOutputDevice"]))
         target_name = str(default_out.get("name", ""))
+        # loopback 与输出设备同速：以默认输出设备速率为准，避免 loopback 报告 0/异常值
+        out_rate = _coerce_rate(default_out.get("defaultSampleRate"))
         for i in range(pa.get_device_count()):
             info = pa.get_device_info_by_index(i)
             if not info.get("isLoopbackDevice"):
@@ -411,7 +473,7 @@ class WindowsAudioEngine(AudioEngine):
             if target_name and target_name.split(" (")[0] in str(info.get("name", "")):
                 return (
                     int(info["index"]),
-                    int(info.get("defaultSampleRate") or TARGET_IN_RATE),
+                    out_rate,
                     int(info.get("maxInputChannels") or 2),
                 )
         for i in range(pa.get_device_count()):
@@ -419,7 +481,7 @@ class WindowsAudioEngine(AudioEngine):
             if info.get("isLoopbackDevice"):
                 return (
                     int(info["index"]),
-                    int(info.get("defaultSampleRate") or TARGET_IN_RATE),
+                    out_rate,
                     int(info.get("maxInputChannels") or 2),
                 )
         raise RuntimeError("未找到 WASAPI Loopback 设备。请确认系统音频输出可用。")
@@ -546,13 +608,13 @@ class WindowsAudioEngine(AudioEngine):
             return None
 
     def play_pcm24k(self, pcm16: bytes) -> None:
-        if not pcm16 or self._out_stream is None:
+        if not pcm16 or self._closed or self._out_stream is None:
             return
         audio = np.frombuffer(pcm16, dtype=np.int16).astype(np.float32) / 32768.0
         if self.ai_output_gain != 1.0:
             audio = np.clip(audio * self.ai_output_gain, -0.95, 0.95)
         rms = float(np.sqrt(np.mean(np.square(audio)))) if audio.size else 0.0
-        if self._meeting_out_stream is not None:
+        if self._meeting_out_stream is not None and not self._closed:
             ai16 = resample_mono(audio, TARGET_OUT_RATE, TARGET_IN_RATE)
             step = max(1, int(TARGET_IN_RATE * self.frame_ms / 1000))
             for i in range(0, len(ai16), step):
@@ -564,9 +626,12 @@ class WindowsAudioEngine(AudioEngine):
             data = np.column_stack([mono, mono]).reshape(-1).tobytes()
         dur = pcm16_duration_sec(pcm16, TARGET_OUT_RATE)
         with self._play_lock:
+            out_s = self._out_stream
+            if out_s is None or self._closed:
+                return
             self._play_rms = max(rms, self._play_rms * 0.5)
             try:
-                self._out_stream.write(data)
+                out_s.write(data)
             except Exception:
                 pass
             self._loop_gate_until = max(
@@ -578,21 +643,63 @@ class WindowsAudioEngine(AudioEngine):
         pass
 
     def close(self) -> None:
-        self._stop.set()
-        for t in self._threads:
-            t.join(timeout=1.0)
-        for stream in (self._mic_stream, self._loop_stream, self._out_stream, self._meeting_out_stream):
+        with self._close_lock:
+            if self._closed:
+                return
+            self._closed = True
+            self._stop.set()
+
+        # 先在 _play_lock 内摘下输出流，确保 play_pcm24k 不会写入正在关闭的句柄
+        with self._play_lock:
+            out_s, self._out_stream = self._out_stream, None
+            m_s, self._meeting_out_stream = self._meeting_out_stream, None
+
+        mic_s, self._mic_stream = self._mic_stream, None
+        loop_s, self._loop_stream = self._loop_stream, None
+
+        # 先 stop_stream() 唤醒阻塞在 WASAPI C 层 read() 的采集线程
+        for stream in (mic_s, loop_s):
             if stream is not None:
                 try:
                     stream.stop_stream()
+                except Exception:
+                    pass
+
+        threads, self._threads = list(self._threads), []
+        cur = threading.current_thread()
+        for t in threads:
+            if t is not cur and t.is_alive():
+                t.join(timeout=3.0)
+
+        still_alive = any(t is not cur and t.is_alive() for t in threads)
+
+        # 输出流已无写入线程持有，可安全关闭
+        for stream in (out_s, m_s):
+            if stream is not None:
+                try:
+                    stream.stop_stream()
+                except Exception:
+                    pass
+                try:
                     stream.close()
                 except Exception:
                     pass
-        if self._pa is not None:
-            try:
-                self._pa.terminate()
-            except Exception:
-                pass
+
+        # 关键保护：绝不在仍有原生读线程存活时关闭输入流或调用 pa.terminate()，
+        # 防止 Windows PortAudio 触发 Access Violation 无栈闪退。
+        if not still_alive:
+            for stream in (mic_s, loop_s):
+                if stream is not None:
+                    try:
+                        stream.close()
+                    except Exception:
+                        pass
+            pa, self._pa = self._pa, None
+            if pa is not None:
+                try:
+                    pa.terminate()
+                except Exception:
+                    pass
 
 
 VIRTUAL_DEVICE_KEYWORDS = (
@@ -837,22 +944,23 @@ def play_test_tone(output_device_keyword: str = "") -> tuple[bool, str]:
         else:
             info = pa.get_default_output_device_info()
             idx = int(info["index"])
-        rate = int(info.get("defaultSampleRate") or TARGET_OUT_RATE)
+        rate = _coerce_rate(info.get("defaultSampleRate"))
         channels = max(1, min(2, int(info.get("maxOutputChannels") or 1)))
         name = str(info.get("name", f"设备 {idx}"))
-        mono_pcm = _make_test_tone_pcm16(rate)
+        stream, actual_rate = _open_audio_stream(
+            pa, pyaudio,
+            rate=rate,
+            frame_ms=0,
+            channels=channels,
+            output=True,
+            output_device_index=idx,
+        )
+        mono_pcm = _make_test_tone_pcm16(actual_rate)
         if channels == 2:
             mono = np.frombuffer(mono_pcm, dtype=np.int16)
             data = np.column_stack([mono, mono]).reshape(-1).tobytes()
         else:
             data = mono_pcm
-        stream = pa.open(
-            format=pyaudio.paInt16,
-            channels=channels,
-            rate=rate,
-            output=True,
-            output_device_index=idx,
-        )
         stream.write(data)
         if kw and kw.lower() not in name.lower():
             return True, f"未找到匹配「{kw}」的设备，已改用默认设备试听：{name}"
@@ -916,20 +1024,20 @@ def test_microphone(
         else:
             in_info = pa.get_default_input_device_info()
             in_idx = int(in_info["index"])
-        in_rate = int(in_info.get("defaultSampleRate") or TARGET_IN_RATE)
+        in_rate = _coerce_rate(in_info.get("defaultSampleRate"))
         in_ch = max(1, min(2, int(in_info.get("maxInputChannels") or 1)))
         in_name = str(in_info.get("name", f"麦克风 {in_idx}"))
 
-        chunk_frames = max(256, int(in_rate * 0.1))
-        total_chunks = max(5, int(round(max(0.5, float(duration_sec)) / 0.1)))
-        in_stream = pa.open(
-            format=pyaudio.paInt16,
-            channels=in_ch,
+        in_stream, actual_in_rate = _open_audio_stream(
+            pa, pyaudio,
             rate=in_rate,
+            frame_ms=100,
+            channels=in_ch,
             input=True,
             input_device_index=in_idx,
-            frames_per_buffer=chunk_frames,
         )
+        chunk_frames = max(256, int(actual_in_rate * 0.1))
+        total_chunks = max(5, int(round(max(0.5, float(duration_sec)) / 0.1)))
         raw_parts: list[bytes] = []
         peak_rms = 0.0
         for _ in range(total_chunks):
@@ -956,17 +1064,18 @@ def test_microphone(
             else:
                 out_info = pa.get_default_output_device_info()
                 out_idx = int(out_info["index"])
-            out_rate = int(out_info.get("defaultSampleRate") or TARGET_OUT_RATE)
+            out_rate = _coerce_rate(out_info.get("defaultSampleRate"))
             out_ch = max(1, min(2, int(out_info.get("maxOutputChannels") or 1)))
             out_name = str(out_info.get("name", f"扬声器 {out_idx}"))
-            pcm_out = _prepare_playback_pcm16(mono_float, in_rate, out_rate, out_ch)
-            out_stream = pa.open(
-                format=pyaudio.paInt16,
-                channels=out_ch,
+            out_stream, actual_out_rate = _open_audio_stream(
+                pa, pyaudio,
                 rate=out_rate,
+                frame_ms=0,
+                channels=out_ch,
                 output=True,
                 output_device_index=out_idx,
             )
+            pcm_out = _prepare_playback_pcm16(mono_float, actual_in_rate, actual_out_rate, out_ch)
             out_stream.write(pcm_out)
             out_stream.stop_stream()
             out_stream.close()

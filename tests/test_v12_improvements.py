@@ -102,17 +102,14 @@ def test_templates_strictly_additive_and_docx_bold_runs():
 
 
 def test_history_regenerate_and_six_provider_missing_key_errors():
-    # Missing key detection across all 6 providers
+    # Missing key detection across all 3 kept providers
     for msg in (
         "缺少 GEMINI_API_KEY",
         "缺少 DASHSCOPE_API_KEY",
-        "缺少 ZHIPU_API_KEY",
-        "缺少 STEPFUN_API_KEY",
-        "缺少 XAI_API_KEY",
-        "缺少 OPENAI_API_KEY",
-        "未配置 ZHIPU_API_KEY",
-        "未配置 STEPFUN_API_KEY",
-        "未配置 XAI_API_KEY",
+        "缺少 VOLC_API_KEY",
+        "未配置 GEMINI_API_KEY",
+        "未配置 DASHSCOPE_API_KEY",
+        "未配置 VOLC_API_KEY",
     ):
         cause, _st, _raw = classify(ValueError(msg))
         assert cause == "missing_key", f"{msg!r} classified as {cause!r}"
@@ -279,7 +276,6 @@ def test_ui_v12_no_bottom_blank_on_maximize_search_and_buttons():
         "三方互听说明",
         "▶ 开始会议",
         "■ 结束会议并总结",
-        "＋ 开启下一场会议",
         "打开总结文件夹",
         "★ 标重点",
         "说话人改名",

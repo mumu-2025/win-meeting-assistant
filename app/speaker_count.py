@@ -21,6 +21,7 @@ from __future__ import annotations
 """
 
 import json
+import threading
 import wave
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -293,35 +294,38 @@ EMBED_THRESHOLD = 0.60
 
 _EXTRACTOR = None
 _EXTRACTOR_FAILED = False
+_EXTRACTOR_LOCK = threading.RLock()
 
 
 def _get_extractor(model_path: Path | None = None):
     global _EXTRACTOR, _EXTRACTOR_FAILED
-    if _EXTRACTOR is not None:
-        return _EXTRACTOR
-    if _EXTRACTOR_FAILED:
-        return None
-    path = Path(model_path) if model_path else DEFAULT_MODEL
-    try:
-        import sherpa_onnx  # type: ignore
+    with _EXTRACTOR_LOCK:
+        if _EXTRACTOR is not None:
+            return _EXTRACTOR
+        if _EXTRACTOR_FAILED:
+            return None
+        path = Path(model_path) if model_path else DEFAULT_MODEL
+        try:
+            import sherpa_onnx  # type: ignore
 
-        if not path.exists():
-            raise FileNotFoundError(str(path))
-        cfg = sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(path), num_threads=2)
-        _EXTRACTOR = sherpa_onnx.SpeakerEmbeddingExtractor(cfg)
-        return _EXTRACTOR
-    except Exception as exc:  # 模型或依赖缺失时退回粗略 MFCC 方案
-        print(f"[说话人] 声纹模型不可用，改用粗略方案：{exc}")
-        _EXTRACTOR_FAILED = True
-        return None
+            if not path.exists():
+                raise FileNotFoundError(str(path))
+            cfg = sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(path), num_threads=2)
+            _EXTRACTOR = sherpa_onnx.SpeakerEmbeddingExtractor(cfg)
+            return _EXTRACTOR
+        except Exception as exc:  # 模型或依赖缺失时退回粗略 MFCC 方案
+            print(f"[说话人] 声纹模型不可用，改用粗略方案：{exc}")
+            _EXTRACTOR_FAILED = True
+            return None
 
 
 def _embed(extractor, x: np.ndarray) -> np.ndarray:
-    s = extractor.create_stream()
-    s.accept_waveform(SR, x.astype(np.float32))
-    s.input_finished()
-    e = np.asarray(extractor.compute(s), dtype=np.float32)
-    return e / (np.linalg.norm(e) + 1e-9)
+    with _EXTRACTOR_LOCK:
+        s = extractor.create_stream()
+        s.accept_waveform(SR, x.astype(np.float32))
+        s.input_finished()
+        e = np.asarray(extractor.compute(s), dtype=np.float32)
+        return e / (np.linalg.norm(e) + 1e-9)
 
 
 # ---------------------------------------------------------------- main analysis

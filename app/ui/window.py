@@ -9,7 +9,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 from typing import Any, Callable
 
-from app.api_guide import GUIDE_TEXT
+from app.api_guide import GUIDE_TEXT, tip_for_provider
 from app.api_tester import test_provider_connection
 from app.audio.engine import (
     auto_resolve_scene_audio,
@@ -26,7 +26,6 @@ from app.config import (
     default_ws_url_for_provider,
     key_for_provider,
     normalize_provider,
-    provider_allows_empty_key,
     read_context_file,
     save_local_settings,
 )
@@ -455,7 +454,9 @@ def run_ui(
     c1_head.pack(fill=tk.X)
     tk.Label(c1_head, text="1. 模型与密钥", font=(FONT, 11, "bold"), bg=BG_CARD, fg=TEXT_MAIN).pack(side=tk.LEFT)
     c1_summary_var = tk.StringVar(
-        value="已配置，可点击展开修改或测试" if has_initial_key else "⚠ 首次使用请先添加 API Key 并联网测试"
+        value=f"当前生效：{cfg.provider_label}（已保存，一直沿用至主动更换）"
+        if has_initial_key
+        else "⚠ 首次使用请先添加 API Key 并联网测试"
     )
     c1_summary_lbl = tk.Label(
         c1_head,
@@ -473,7 +474,21 @@ def run_ui(
     settings_body = tk.Frame(card1, bg=BG_CARD)
     tk.Frame(settings_body, bg=BORDER_LIGHT, height=1).pack(fill=tk.X, pady=(8, 4))
 
-    # 平台、模型型号与接口地址选择（支持 11 大语音平台 + 自定义模型名/兼容网关地址）
+    lock_notice_lbl = tk.Label(
+        settings_body,
+        text="🔒 会议进行中已锁定模型、API Key 与音频设备，如需更换请先点击「■ 结束会议并总结」。",
+        font=(FONT, 9, "bold"),
+        bg=WARN_BG,
+        fg=WARN,
+        anchor="w",
+        justify=tk.LEFT,
+        padx=10,
+        pady=5,
+        wraplength=680,
+    )
+    wrap_targets.append((lock_notice_lbl, 96))
+
+    # 平台、模型型号与接口地址选择（支持 3 大实时语音平台 + 自定义模型名/兼容网关地址）
     prov_labels = [lbl for _val, lbl in PROVIDER_CHOICES]
     label_to_prov = {lbl: val for val, lbl in PROVIDER_CHOICES}
     prov_to_label = {val: lbl for val, lbl in PROVIDER_CHOICES}
@@ -516,6 +531,7 @@ def run_ui(
         else:
             ws_url_entry.configure(state=tk.NORMAL)
             ws_url_var.set(str(pblock.get("ws_url") or default_ws_url_for_provider(chosen)))
+        provider_tip_var.set(tip_for_provider(chosen))
 
     def _on_prov_combo_selected(_e=None) -> None:
         chosen = label_to_prov.get(provider_display_var.get(), "gemini")
@@ -532,7 +548,7 @@ def run_ui(
     key_entry = ttk.Entry(key_row, textvariable=key_var, show="●", font=(FONT, 9))
     key_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
     show_var = tk.BooleanVar(value=False)
-    ModernCheckbox(
+    show_key_chk = ModernCheckbox(
         key_row,
         text="显示",
         variable=show_var,
@@ -543,7 +559,8 @@ def run_ui(
         font=(FONT, 9),
         dpi_scale=dpi_scale,
         text_padx=5,
-    ).pack(side=tk.LEFT, padx=(8, 6))
+    )
+    show_key_chk.pack(side=tk.LEFT, padx=(8, 6))
     api_test_btn = ttk.Button(key_row, text="联网测试并保存", style="Accent.TButton")
     api_test_btn.pack(side=tk.LEFT, padx=(2, 4))
     key_confirm_btn = ttk.Button(key_row, text="仅保存")
@@ -551,6 +568,22 @@ def run_ui(
     key_status_var = tk.StringVar(value="")
     key_status_lbl = tk.Label(key_row, textvariable=key_status_var, font=(FONT, 9, "bold"), bg=BG_CARD, fg=SUCCESS)
     key_status_lbl.pack(side=tk.LEFT, padx=(6, 0))
+
+    provider_tip_var = tk.StringVar(value=tip_for_provider(init_prov))
+    provider_tip_lbl = tk.Label(
+        settings_body,
+        textvariable=provider_tip_var,
+        font=(FONT, 9),
+        bg=INFO_BG,
+        fg="#1E40AF",
+        anchor="w",
+        justify=tk.LEFT,
+        padx=10,
+        pady=5,
+        wraplength=680,
+    )
+    provider_tip_lbl.pack(fill=tk.X, pady=(6, 0))
+    wrap_targets.append((provider_tip_lbl, 96))
 
     # 音频设备区
     def _disp(saved: str, default_lbl: str) -> str:
@@ -586,7 +619,7 @@ def run_ui(
     opt_row = tk.Frame(settings_body, bg=BG_CARD)
     opt_row.pack(fill=tk.X, pady=(4, 0))
     echo_guard_var = tk.BooleanVar(value=bool(cfg.audio.get("speakerphone_echo_guard", False)))
-    ModernCheckbox(
+    echo_guard_chk = ModernCheckbox(
         opt_row,
         text="外放防回声（通常由「使用场景」自动决定，也可手动微调）",
         variable=echo_guard_var,
@@ -596,7 +629,8 @@ def run_ui(
         font=(FONT, 9),
         dpi_scale=dpi_scale,
         text_padx=6,
-    ).pack(side=tk.LEFT)
+    )
+    echo_guard_chk.pack(side=tk.LEFT)
     test_both_btn = ttk.Button(opt_row, text="一键测试麦克风和扬声器", style="Accent.TButton")
     test_both_btn.pack(side=tk.RIGHT)
 
@@ -755,8 +789,6 @@ def run_ui(
     start_btn.pack(side=tk.LEFT, fill=tk.X, expand=True)
     end_btn = ttk.Button(btn_row, text="■ 结束会议并总结", style="Danger.TButton")
     end_btn.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(8, 0))
-    next_btn = ttk.Button(btn_row, text="＋ 开启下一场会议", style="Next.TButton")
-    next_btn.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(8, 0))
     open_btn = ttk.Button(btn_row, text="打开总结文件夹")
     open_btn.pack(side=tk.LEFT, padx=(8, 0))
 
@@ -985,8 +1017,53 @@ def run_ui(
     # ================================================================
     # 交互逻辑
     # ================================================================
-    busy = {"ending": False, "testing_api": False, "switching": False, "asking": False}
+    busy = {"ending": False, "testing_api": False, "asking": False}
     _filling_key = {"flag": False}
+    _meeting_locked = {"v": False}
+
+    def _is_meeting_active() -> bool:
+        return state.meeting_status.value in ("running", "starting", "stopping") or bool(busy["ending"])
+
+    def _set_settings_locked(locked: bool) -> None:
+        if locked == _meeting_locked["v"]:
+            return
+        _meeting_locked["v"] = locked
+        if locked:
+            if not lock_notice_lbl.winfo_ismapped():
+                lock_notice_lbl.pack(fill=tk.X, pady=(6, 2), before=prov_row)
+            prov_combo.configure(state=tk.DISABLED)
+            model_entry.configure(state=tk.DISABLED)
+            ws_url_entry.configure(state=tk.DISABLED)
+            key_entry.configure(state=tk.DISABLED)
+            api_test_btn.configure(state=tk.DISABLED)
+            key_confirm_btn.configure(state=tk.DISABLED)
+            mic_combo.configure(state=tk.DISABLED)
+            out_combo.configure(state=tk.DISABLED)
+            test_mic_btn.configure(state=tk.DISABLED)
+            test_tone_btn.configure(state=tk.DISABLED)
+            test_both_btn.configure(state=tk.DISABLED)
+            refresh_dev_btn.configure(state=tk.DISABLED)
+            echo_guard_chk.configure(state=tk.DISABLED)
+        else:
+            if lock_notice_lbl.winfo_ismapped():
+                lock_notice_lbl.pack_forget()
+            prov_combo.configure(state="readonly")
+            model_entry.configure(state=tk.NORMAL)
+            ws_url_entry.configure(state=tk.DISABLED if normalize_provider(provider_var.get()) == "gemini" else tk.NORMAL)
+            key_entry.configure(state=tk.NORMAL)
+            api_test_btn.configure(state=tk.DISABLED if busy["testing_api"] else tk.NORMAL)
+            key_confirm_btn.configure(state=tk.NORMAL)
+            mic_combo.configure(state=tk.NORMAL)
+            out_combo.configure(state=tk.NORMAL)
+            test_mic_btn.configure(state=tk.NORMAL)
+            test_tone_btn.configure(state=tk.NORMAL)
+            test_both_btn.configure(state=tk.NORMAL)
+            refresh_dev_btn.configure(state=tk.NORMAL)
+            echo_guard_chk.configure(state=tk.NORMAL)
+        _schedule_sync_layout()
+
+    def _warn_locked() -> None:
+        set_settings_msg("会议进行中不能更换模型、密钥或测试音频设备，请先点击「■ 结束会议并总结」。", WARN)
 
     def set_settings_msg(text: str, color: str = TEXT_SUB) -> None:
         settings_msg.set(text)
@@ -1005,6 +1082,9 @@ def run_ui(
         threading.Thread(target=worker, daemon=True).start()
 
     def refresh_devices() -> None:
+        if _is_meeting_active():
+            _warn_locked()
+            return
         mics = [DEFAULT_MIC_LABEL] + list_windows_input_devices()
         outs = [DEFAULT_OUT_LABEL] + list_windows_output_devices()
         mic_combo.configure(values=mics)
@@ -1030,9 +1110,7 @@ def run_ui(
     def _key_ready(prov: str | None = None, key_override: str = "") -> bool:
         p = normalize_provider(prov or provider_var.get())
         k = (key_override or key_for_provider(cfg, p)).strip()
-        if k:
-            return True
-        return provider_allows_empty_key(cfg, p, _effective_ws_url(p))
+        return bool(k)
 
     def fill_key_for_selected(*_a) -> None:
         _filling_key["flag"] = True
@@ -1042,9 +1120,6 @@ def run_ui(
             key_var.set(existing)
             if existing:
                 key_status_var.set("已保存")
-                key_status_lbl.configure(fg=SUCCESS)
-            elif provider_allows_empty_key(cfg, prov, _effective_ws_url(prov)):
-                key_status_var.set("本机免密")
                 key_status_lbl.configure(fg=SUCCESS)
             else:
                 key_status_var.set("未填写")
@@ -1059,12 +1134,8 @@ def run_ui(
         cur = key_var.get().strip()
         saved = key_for_provider(cfg, prov).strip()
         if not cur:
-            if provider_allows_empty_key(cfg, prov, _effective_ws_url(prov)):
-                key_status_var.set("本机免密")
-                key_status_lbl.configure(fg=SUCCESS)
-            else:
-                key_status_var.set("未填写")
-                key_status_lbl.configure(fg=WARN)
+            key_status_var.set("未填写")
+            key_status_lbl.configure(fg=WARN)
         elif cur == saved:
             key_status_var.set("已保存")
             key_status_lbl.configure(fg=SUCCESS)
@@ -1092,7 +1163,8 @@ def run_ui(
 
     def show_settings(show: bool) -> None:
         if show:
-            refresh_devices()
+            if not _meeting_locked["v"] and not _is_meeting_active():
+                refresh_devices()
             settings_body.pack(fill=tk.X, pady=(2, 0))
             toggle_cfg_btn.configure(text="收起")
         else:
@@ -1101,7 +1173,9 @@ def run_ui(
         _schedule_sync_layout()
 
     toggle_cfg_btn.configure(command=lambda: show_settings(not settings_body.winfo_ismapped()))
-    refresh_dev_btn.configure(command=lambda: (refresh_devices(), set_settings_msg("已刷新本机音频设备列表。", SUCCESS)))
+    refresh_dev_btn.configure(
+        command=lambda: (_warn_locked() if _is_meeting_active() else (refresh_devices(), set_settings_msg("已刷新本机音频设备列表。", SUCCESS)))
+    )
 
     def on_bridge_help() -> None:
         messagebox.showinfo(
@@ -1117,6 +1191,9 @@ def run_ui(
     bridge_help_btn.configure(command=on_bridge_help)
 
     def _persist_settings() -> bool:
+        if _is_meeting_active():
+            _warn_locked()
+            return False
         prov = normalize_provider(provider_var.get())
         key = key_var.get().strip()
         eff_ws = _effective_ws_url(prov)
@@ -1141,23 +1218,29 @@ def run_ui(
         except Exception as exc:  # noqa: BLE001
             set_settings_msg(f"保存失败：{exc}", DANGER)
             return False
-        key_status_var.set("本机免密" if (not key and provider_allows_empty_key(cfg, prov, eff_ws)) else "已保存")
+        key_status_var.set("已保存")
         key_status_lbl.configure(fg=SUCCESS)
-        c1_summary_var.set(f"当前模型：{cfg.provider_label}（已保存）")
+        c1_summary_var.set(f"当前生效：{cfg.provider_label}（已保存，一直沿用至主动更换）")
         c1_summary_lbl.configure(bg=SUCCESS_BG, fg=SUCCESS)
         return True
 
     def on_confirm_key() -> None:
+        if _is_meeting_active():
+            _warn_locked()
+            return
         if _persist_settings():
-            set_settings_msg("已写入本机（模型、接口地址、API Key 和设备下次打开会自动带上）。", SUCCESS)
+            set_settings_msg("已写入本机（模型、接口地址、API Key 和设备下次打开会自动沿用，直到您主动更换）。", SUCCESS)
 
     def on_test_and_save_api() -> None:
+        if _is_meeting_active():
+            _warn_locked()
+            return
         if busy["testing_api"]:
             return
         prov = normalize_provider(provider_var.get())
         key = key_var.get().strip() or key_for_provider(cfg, prov).strip()
         eff_ws = _effective_ws_url(prov)
-        if not key and not provider_allows_empty_key(cfg, prov, eff_ws):
+        if not key:
             set_settings_msg("请先填写 API Key，再进行联网测试。", DANGER)
             return
         busy["testing_api"] = True
@@ -1166,16 +1249,20 @@ def run_ui(
 
         def done(res, err):
             busy["testing_api"] = False
-            api_test_btn.configure(state=tk.NORMAL)
+            if not _is_meeting_active():
+                api_test_btn.configure(state=tk.NORMAL)
             if err is not None:
                 set_settings_msg(f"联网测试出错：{err}", DANGER)
                 return
             ok, msg = res
             if ok:
+                if _is_meeting_active():
+                    _warn_locked()
+                    return
                 if _persist_settings():
                     key_status_var.set("✓ 可用")
                     key_status_lbl.configure(fg=SUCCESS)
-                    c1_summary_var.set(f"当前模型：{cfg.provider_label}（✓ 联网已通过）")
+                    c1_summary_var.set(f"当前生效：{cfg.provider_label}（✓ 联网已通过，一直沿用）")
                     c1_summary_lbl.configure(bg=SUCCESS_BG, fg=SUCCESS)
                     set_settings_msg(msg + " 已自动保存到本机，可以点「▶ 开始会议」。", SUCCESS)
             else:
@@ -1206,12 +1293,16 @@ def run_ui(
         test_both_btn.configure(state=st)
 
     def on_test_tone() -> None:
+        if _is_meeting_active():
+            _warn_locked()
+            return
         kw = _raw(output_device_var.get(), DEFAULT_OUT_LABEL)
         set_settings_msg("正在播放扬声器提示音…", PRIMARY)
         _set_test_buttons(False)
 
         def done(res, err):
-            _set_test_buttons(True)
+            if not _is_meeting_active():
+                _set_test_buttons(True)
             if err is not None:
                 set_settings_msg(f"扬声器试听出错：{err}", DANGER)
             else:
@@ -1221,13 +1312,17 @@ def run_ui(
         bg(lambda: play_test_tone(kw), done)
 
     def on_test_mic() -> None:
+        if _is_meeting_active():
+            _warn_locked()
+            return
         in_kw = _raw(input_device_var.get(), DEFAULT_MIC_LABEL)
         out_kw = _raw(output_device_var.get(), DEFAULT_OUT_LABEL)
         set_settings_msg("请对着麦克风说一句话（2.5 秒），随后自动回放到扬声器…", PRIMARY)
         _set_test_buttons(False)
 
         def done(res, err):
-            _set_test_buttons(True)
+            if not _is_meeting_active():
+                _set_test_buttons(True)
             if err is not None:
                 set_settings_msg(f"麦克风测试出错：{err}", DANGER)
             else:
@@ -1237,6 +1332,9 @@ def run_ui(
         bg(lambda: test_microphone(in_kw, out_kw, duration_sec=2.5, playback=True), done)
 
     def on_test_both() -> None:
+        if _is_meeting_active():
+            _warn_locked()
+            return
         in_kw = _raw(input_device_var.get(), DEFAULT_MIC_LABEL)
         out_kw = _raw(output_device_var.get(), DEFAULT_OUT_LABEL)
         _set_test_buttons(False)
@@ -1245,7 +1343,8 @@ def run_ui(
             root.after(0, lambda m=msg: set_settings_msg(m, PRIMARY))
 
         def done(res, err):
-            _set_test_buttons(True)
+            if not _is_meeting_active():
+                _set_test_buttons(True)
             if err is not None:
                 set_settings_msg(f"联合测试出错：{err}", DANGER)
             else:
@@ -1268,17 +1367,31 @@ def run_ui(
         recent.insert("1.0", EMPTY_GUIDE_TEXT, "empty_hint")
         recent.configure(state=tk.DISABLED)
 
+    def _sync_ui_back_to_saved_provider() -> None:
+        active_prov = normalize_provider(cfg.provider)
+        provider_display_var.set(prov_to_label.get(active_prov, prov_labels[0]))
+        _sync_provider_fields(active_prov)
+        provider_var.set(active_prov)
+
     def on_start_click() -> None:
-        if state.meeting_status.value in ("running", "starting") or busy["switching"]:
+        if _is_meeting_active():
             return
-        if not _key_ready(provider_var.get(), key_var.get().strip()):
-            show_settings(True)
-            set_settings_msg("首次使用请先填写 API Key 并点「联网测试并保存」。", WARN)
-            hint_var.set("请先在上方「1. 模型与密钥」里填写并保存 API Key。")
-            return
-        if not _persist_settings():
-            show_settings(True)
-            return
+        saved_prov = normalize_provider(cfg.provider)
+        saved_ready = bool(key_for_provider(cfg, saved_prov))
+        if saved_ready:
+            # 固定沿用已保存的 API：仅浏览下拉框未点保存时，不覆盖当前生效平台
+            if normalize_provider(provider_var.get()) != saved_prov:
+                _sync_ui_back_to_saved_provider()
+                set_settings_msg(f"未点击保存，继续沿用当前生效的 {cfg.provider_label}。", TEXT_SUB)
+        else:
+            if not _key_ready(provider_var.get(), key_var.get().strip()):
+                show_settings(True)
+                set_settings_msg("首次使用请先填写 API Key 并点「联网测试并保存」。", WARN)
+                hint_var.set("请先在上方「1. 模型与密钥」里填写并保存 API Key。")
+                return
+            if not _persist_settings():
+                show_settings(True)
+                return
         _on_tpl_selected()
         _clear_recent_view()
         hint_lbl.configure(fg=PRIMARY)
@@ -1330,23 +1443,26 @@ def run_ui(
             open_folder(path)
 
     def on_end_click() -> None:
-        if busy["ending"] or busy["switching"]:
+        if busy["ending"]:
             return
         if controller.recorder is None:
             hint_var.set("还没有开始会议。")
             return
         _on_tpl_selected()
         busy["ending"] = True
+        end_btn.configure(state=tk.DISABLED, text="正在结束并总结…")
+        _set_settings_locked(True)
         hint_lbl.configure(fg=PRIMARY)
         hint_var.set("正在结束会议、区分说话人并按所选模板生成 Word 总结，请稍等…")
 
         def work():
-            if state.meeting_status.value in ("running", "starting"):
+            if state.meeting_status.value in ("running", "starting", "stopping"):
                 on_stop()
             return on_summary()
 
         def done(res, err):
             busy["ending"] = False
+            end_btn.configure(text="■ 结束会议并总结")
             if err is not None:
                 hint_lbl.configure(fg=DANGER)
                 hint_var.set(f"生成总结失败：{err}")
@@ -1361,52 +1477,6 @@ def run_ui(
             open_folder(path)
 
         bg(work, done)
-
-    def on_next_meeting_click() -> None:
-        """结束并保存上一场会议到独立文件夹 A，同时立即在全新独立文件夹 B 开启下一场会议。"""
-        if busy["ending"] or busy["switching"]:
-            return
-        if not _key_ready(provider_var.get(), key_var.get().strip()):
-            show_settings(True)
-            set_settings_msg("请先填写并保存 API Key，再开启会议。", WARN)
-            hint_lbl.configure(fg=WARN)
-            hint_var.set("请先在上方「1. 模型与密钥」里填写并保存 API Key。")
-            return
-        if not _persist_settings():
-            show_settings(True)
-            return
-        _on_tpl_selected()
-
-        had_prev = controller.recorder is not None
-        busy["switching"] = True
-        next_btn.configure(state=tk.DISABLED)
-        hint_lbl.configure(fg=PRIMARY)
-        if had_prev:
-            hint_var.set("正在归档保存上一场会议（含独立文件夹总结），并创建全新文件夹开启下一场会议…")
-        else:
-            hint_var.set("正在创建独立文件夹并开启新一场会议…")
-
-        def done(res, err):
-            busy["switching"] = False
-            next_btn.configure(state=tk.NORMAL)
-            if err is not None:
-                hint_lbl.configure(fg=DANGER)
-                hint_var.set(f"开启下一场会议失败：{err}")
-                return
-            _clear_recent_view()
-            qa_ans_box.pack_forget()
-            prev_dir = (res or {}).get("previous_session_dir")
-            new_dir = (res or {}).get("session_dir") or state.session_dir or ""
-            new_name = Path(new_dir).name if new_dir else ""
-            if prev_dir:
-                prev_name = Path(prev_dir).name
-                hint_lbl.configure(fg=SUCCESS)
-                hint_var.set(f"上一场已独立归档至 sessions/{prev_name}；当前新会议正在独立记录至 sessions/{new_name}。")
-            else:
-                hint_lbl.configure(fg=SUCCESS)
-                hint_var.set(f"已开启新一场会议，独立保存在：sessions/{new_name}")
-
-        bg(on_next, done)
 
     def on_ask_transcript(_e=None) -> None:
         if busy["asking"]:
@@ -1866,7 +1936,6 @@ def run_ui(
 
     start_btn.configure(command=on_start_click)
     end_btn.configure(command=on_end_click)
-    next_btn.configure(command=on_next_meeting_click)
     open_btn.configure(command=lambda: open_folder(state.summary_docx or state.session_dir))
     mute_chk.configure(command=on_mute_toggle)
     nudge_btn.configure(command=on_nudge_click)
@@ -1932,12 +2001,15 @@ def run_ui(
             folder_badge_var.set("独立保存：每场会议自动新建独立文件夹")
             folder_badge.configure(bg=BG_SUBTLE, fg=TEXT_MUTED)
 
-        # 会议按钮状态与场景锁
-        if st in ("running", "starting"):
+        # 会议按钮状态、场景锁与模型/密钥锁定（会议进行中严禁换 API 或操作音频设备）
+        meeting_active = st in ("running", "starting", "stopping") or bool(busy["ending"])
+        _set_settings_locked(meeting_active)
+        if st in ("running", "starting", "stopping"):
             start_btn.configure(state=tk.DISABLED, text="会议进行中…")
-            end_btn.configure(state=tk.NORMAL)
-            if not busy["switching"]:
-                next_btn.configure(state=tk.NORMAL)
+            if busy["ending"]:
+                end_btn.configure(state=tk.DISABLED, text="正在结束并总结…")
+            else:
+                end_btn.configure(state=tk.NORMAL, text="■ 结束会议并总结")
             rb_online.configure(state=tk.DISABLED)
             rb_offline.configure(state=tk.DISABLED)
             conn_var.set(conn_detail or ("已连麦" if connected else "正在连接…"))
@@ -1946,12 +2018,13 @@ def run_ui(
             if snap.get("audio_route_note"):
                 route_var.set(str(snap["audio_route_note"]))
         else:
-            start_btn.configure(state=tk.NORMAL, text="▶ 开始会议")
-            end_btn.configure(state=tk.NORMAL if controller.recorder is not None else tk.DISABLED)
-            if not busy["switching"]:
-                next_btn.configure(state=tk.NORMAL)
-            rb_online.configure(state=tk.NORMAL)
-            rb_offline.configure(state=tk.NORMAL)
+            start_btn.configure(state=tk.DISABLED if busy["ending"] else tk.NORMAL, text="▶ 开始会议")
+            if busy["ending"]:
+                end_btn.configure(state=tk.DISABLED, text="正在结束并总结…")
+            else:
+                end_btn.configure(state=tk.NORMAL if controller.recorder is not None else tk.DISABLED, text="■ 结束会议并总结")
+            rb_online.configure(state=tk.DISABLED if busy["ending"] else tk.NORMAL)
+            rb_offline.configure(state=tk.DISABLED if busy["ending"] else tk.NORMAL)
             conn_var.set("等待开始" if st == "idle" else STATUS_CN.get(st, st))
             conn_lbl.configure(fg=DANGER if st == "error" else TEXT_SUB)
             if st == "idle" and controller.recorder is None:

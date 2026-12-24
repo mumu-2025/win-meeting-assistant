@@ -22,7 +22,6 @@ from app.audio.engine import (
 from app.audio.vad import AdaptiveVad, rms_to_meter
 from app.config import build_system_prompt, load_config, update_prompt_gate
 from app.meeting import MeetingController
-from app.providers.openai_realtime import OpenAICompatibleRealtimeProvider
 from app.providers.qwen_realtime import QwenRealtimeProvider
 from app.state import AppState
 
@@ -119,34 +118,6 @@ def test_qwen_muted_commit_when_vad_returns_none():
     asyncio.run(run())
 
 
-def test_openai_apply_speak_gate_updates_instructions():
-    class FakeWs:
-        def __init__(self):
-            self.sent: list[dict] = []
-
-        async def send(self, data: str) -> None:
-            self.sent.append(json.loads(data))
-
-    async def run():
-        st = AppState(allow_speak=False)
-        p = OpenAICompatibleRealtimeProvider("sk-test", "wss://api.openai.com/v1/realtime", {}, st)
-        p._system_prompt = "说明\n\n当前硬性状态：允许发言=否。你必须完全静默。"
-        ws = FakeWs()
-        await p._apply_speak_gate(ws, True)
-        assert len(ws.sent) == 1
-        sess = ws.sent[0]["session"]
-        assert sess["audio"]["input"]["turn_detection"]["create_response"] is True
-        assert "允许发言=是" in sess["instructions"]
-
-        ws2 = FakeWs()
-        await p._apply_speak_gate(ws2, False)
-        assert ws2.sent[0]["session"]["audio"]["input"]["turn_detection"]["create_response"] is False
-        assert "允许发言=否" in ws2.sent[0]["session"]["instructions"]
-        assert ws2.sent[1]["type"] == "response.cancel"
-
-    asyncio.run(run())
-
-
 def test_gemini_send_text_cue_and_nudge():
     class FakeGeminiSession:
         def __init__(self):
@@ -231,7 +202,6 @@ def test_windows_device_enumeration_unique():
 if __name__ == "__main__":
     test_adaptive_vad_quiet_and_fan_noise()
     test_qwen_muted_commit_when_vad_returns_none()
-    test_openai_apply_speak_gate_updates_instructions()
     test_gemini_send_text_cue_and_nudge()
     test_speakerphone_echo_guard_on_mock()
     test_update_prompt_gate()

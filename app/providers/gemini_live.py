@@ -99,12 +99,18 @@ class GeminiLiveProvider(BaseRealtimeProvider):
                 await asyncio.gather(send_task, recv_task, gate_task, return_exceptions=True)
 
     async def _send(self, session, get_audio_chunk, should_stop):
+        import time
+
+        zero_blob = types.Blob(data=b"\x00" * 3200, mime_type="audio/pcm;rate=16000")
+        last_send_ts = time.monotonic()
         while not should_stop():
             pcm = await get_audio_chunk()
+            now = time.monotonic()
             if pcm:
                 await session.send_realtime_input(
                     audio=types.Blob(data=pcm, mime_type="audio/pcm;rate=16000")
                 )
+                last_send_ts = now
                 self._sent_audio_in_turn = True
             else:
                 if self._sent_audio_in_turn:
@@ -113,6 +119,13 @@ class GeminiLiveProvider(BaseRealtimeProvider):
                         await session.send_realtime_input(audio_stream_end=True)
                     except Exception:
                         pass
+                elif (now - last_send_ts) >= 12.0:
+                    # 静音保活帧，降低长静默触发 1008 空闲超时断连的风险
+                    try:
+                        await session.send_realtime_input(audio=zero_blob)
+                    except Exception:
+                        pass
+                    last_send_ts = now
                 await asyncio.sleep(0.02)
 
     async def _gate(self, session, should_stop, on_tick):
