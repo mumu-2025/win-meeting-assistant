@@ -111,9 +111,10 @@ def test_ui_v10_clean_header_and_large_controls():
         tk.Tk.mainloop = orig_mainloop
 
     # Redundant subtitle completely removed
+    from app.config import APP_VERSION
     assert not any("Windows 原生清晰字体" in t for t in all_texts), all_texts
     assert not any("6 大实时语音模型" in t for t in all_texts), all_texts
-    assert title_out["v"] == "阿明 · 多人会议语音助手", title_out["v"]
+    assert title_out["v"] == f"阿明 · 多人会议语音助手 v{APP_VERSION}", title_out["v"]
 
     # High-DPI checkboxes and radios rendered at balanced sizes
     for cb_name in ("共享屏幕隐身", "窗口置顶", "阿明禁言"):

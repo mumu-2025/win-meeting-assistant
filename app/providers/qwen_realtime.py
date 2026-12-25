@@ -96,6 +96,7 @@ class _QwenCueSession:
             request_response
             and not self._provider.is_response_active
             and not self._provider._user_speaking
+            and not self._provider._audio_is_playing()
         ):
             try:
                 await self._ws.send(
@@ -103,6 +104,11 @@ class _QwenCueSession:
                 )
             except Exception:
                 pass
+
+    async def cancel_active(self) -> None:
+        self._provider._out_buf.clear()
+        self._provider._last_ai_audio_ts = 0.0
+        await self._provider._cancel(self._ws, force=True)
 
 
 class QwenRealtimeProvider(BaseRealtimeProvider):
@@ -149,9 +155,13 @@ class QwenRealtimeProvider(BaseRealtimeProvider):
         self._system_prompt = ""
         self._response_active = False
         self._response_started_ts: float = 0.0
+        self._active_response_id: str | None = None
+        self._last_cancel_ts: float = 0.0
         self._last_ai_audio_ts: float = 0.0
         self._silence_tail_chunks: int = 0
         self._server_vad_active: bool = False
+        self._audio_is_playing: Callable[[], bool] = lambda: False
+        self._stop_playback: Callable[[], None] = lambda: None
 
     @property
     def is_response_active(self) -> bool:
@@ -248,6 +258,8 @@ class QwenRealtimeProvider(BaseRealtimeProvider):
         self._user_speaking = False
         self._response_active = False
         self._response_started_ts = 0.0
+        self._active_response_id = None
+        self._last_cancel_ts = 0.0
         self._last_ai_audio_ts = 0.0
         self._silence_tail_chunks = 0
 
@@ -299,13 +311,22 @@ class QwenRealtimeProvider(BaseRealtimeProvider):
                     t.cancel()
                 await asyncio.gather(send_task, recv_task, gate_task, return_exceptions=True)
 
-    async def _cancel(self, ws) -> None:
+    async def _cancel(self, ws, *, force: bool = False) -> None:
+        now = time.monotonic()
         try:
-            await ws.send(json.dumps({"event_id": _new_event_id(), "type": "response.cancel"}))
+            self._stop_playback()
         except Exception:
             pass
         self._response_active = False
         self._response_started_ts = 0.0
+        self._active_response_id = None
+        if not force and self._last_cancel_ts and (now - self._last_cancel_ts) < 0.5:
+            return
+        self._last_cancel_ts = now
+        try:
+            await ws.send(json.dumps({"event_id": _new_event_id(), "type": "response.cancel"}))
+        except Exception:
+            pass
 
     async def _clear_input_buffer(self, ws) -> None:
         try:
@@ -370,9 +391,15 @@ class QwenRealtimeProvider(BaseRealtimeProvider):
                 # 防止漏发 response.done 导致 _response_active 卡死并永久屏蔽麦克风上行
                 self._response_active = False
                 self._response_started_ts = 0.0
+                self._active_response_id = None
 
-            # AI 播音期间及刚播完 0.6s 内屏蔽上行麦克风，避免外放回声引发自问自答
-            if self._response_active or (self._last_ai_audio_ts and (now - self._last_ai_audio_ts) < 0.6):
+            # 仅在允许发言且 AI 播音期间屏蔽上行回声，避免自问自答和双语音重叠；
+            # 阿明禁言期间持续推送音频，确保记录全部参会人发言！
+            if self.state.allow_speak and (
+                self._response_active
+                or self._audio_is_playing()
+                or (self._last_ai_audio_ts and (now - self._last_ai_audio_ts) < 0.6)
+            ):
                 await asyncio.sleep(0.02)
                 continue
 
@@ -462,52 +489,79 @@ class QwenRealtimeProvider(BaseRealtimeProvider):
             elif etype in ("input_audio_buffer.speech_stopped", "input_audio_buffer.committed"):
                 self._user_speaking = False
             elif etype == "response.created":
+                rid = str(event.get("response_id") or (event.get("response") or {}).get("id") or "")
+                if not self.state.allow_speak:
+                    await self._cancel(ws)
+                    continue
+                if self._response_active and self._active_response_id and rid and rid != self._active_response_id:
+                    await self._cancel(ws, force=True)
                 self._response_active = True
                 self._response_started_ts = time.monotonic()
+                if rid:
+                    self._active_response_id = rid
             elif etype in ("response.done", "response.cancelled", "response.canceled"):
+                rid = str(event.get("response_id") or (event.get("response") or {}).get("id") or "")
+                if rid and self._active_response_id and rid != self._active_response_id:
+                    continue
                 self._response_active = False
                 self._response_started_ts = 0.0
+                self._active_response_id = None
+                if not self.state.allow_speak:
+                    self._out_buf.clear()
+                    continue
                 if self._out_buf:
                     full = "".join(self._out_buf).strip()
                     self._out_buf.clear()
                     if full:
-                        on_output_transcript(full, True, not self.state.allow_speak)
+                        on_output_transcript(full, True, False)
                 # 仅在 response.done 且近期确有播音时清空输入缓冲，避免 response.cancelled 误清用户刚说的话
                 if etype == "response.done" and self._last_ai_audio_ts > 0 and (time.monotonic() - self._last_ai_audio_ts) < 2.5:
                     await self._clear_input_buffer(ws)
             elif etype in ("response.audio.delta", "response.output_audio.delta"):
+                rid = str(event.get("response_id") or (event.get("response") or {}).get("id") or "")
+                if not self.state.allow_speak:
+                    await self._cancel(ws)
+                    continue
+                if self._active_response_id and rid and rid != self._active_response_id:
+                    continue
                 self._response_active = True
                 self._response_started_ts = time.monotonic()
+                if rid and not self._active_response_id:
+                    self._active_response_id = rid
                 delta = event.get("delta", "")
                 if not delta:
                     continue
                 pcm = base64.b64decode(delta)
-                if self.state.allow_speak:
-                    self._last_ai_audio_ts = time.monotonic()
-                    await on_audio_output(pcm)
-                else:
-                    await self._cancel(ws)
+                self._last_ai_audio_ts = time.monotonic()
+                await on_audio_output(pcm)
             elif etype in (
                 "response.audio_transcript.delta",
                 "response.output_audio_transcript.delta",
                 "response.text.delta",
                 "response.output_text.delta",
             ):
+                if not self.state.allow_speak:
+                    self._out_buf.clear()
+                    await self._cancel(ws)
+                    continue
                 self._response_started_ts = time.monotonic()
                 text = event.get("delta", "")
                 if text:
                     self._out_buf.append(text)
-                    on_output_transcript(text, False, not self.state.allow_speak)
+                    on_output_transcript(text, False, False)
             elif etype in (
                 "response.audio_transcript.done",
                 "response.output_audio_transcript.done",
                 "response.text.done",
                 "response.output_text.done",
             ):
+                if not self.state.allow_speak:
+                    self._out_buf.clear()
+                    continue
                 full = "".join(self._out_buf).strip() or str(event.get("transcript") or event.get("text") or "").strip()
                 self._out_buf.clear()
                 if full:
-                    on_output_transcript(full, True, not self.state.allow_speak)
+                    on_output_transcript(full, True, False)
             elif etype in (
                 "conversation.item.input_audio_transcription.delta",
                 "input_audio_transcription.delta",

@@ -32,17 +32,21 @@ def label_entries(recorder: SessionRecorder, analysis: SpeakerAnalysis, ai_name:
         if e.role == "local_user":
             label, idx = assign_local_label(analysis, s - lag, t_end + 0.3)
             if idx > 0:
+                e.raw_speaker_label = label
                 e.speaker_label = recorder.resolve_speaker_label(label)
                 e.speaker_id = "speaker_%02d" % idx
             elif not e.speaker_label:
-                e.speaker_label = recorder.resolve_speaker_label("说话人1")
+                e.raw_speaker_label = e.raw_speaker_label or "说话人1"
+                e.speaker_label = recorder.resolve_speaker_label(e.raw_speaker_label)
             continue
         label, idx = assign_remote_label(analysis, s - lag, t_end + 0.3)
         if idx > 0:
+            e.raw_speaker_label = label
             e.speaker_label = recorder.resolve_speaker_label(label)
             e.speaker_id = "speaker_%02d" % idx
         elif not e.speaker_label:
-            e.speaker_label = recorder.resolve_speaker_label(label)
+            e.raw_speaker_label = e.raw_speaker_label or label
+            e.speaker_label = recorder.resolve_speaker_label(e.raw_speaker_label)
             e.speaker_id = "remote_unknown"
 
 

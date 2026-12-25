@@ -270,6 +270,79 @@
     "3.13": 58098,
     "3.14": 58098
    }
+  },
+  {
+   "spec": "openpyxl",
+   "dist": "openpyxl",
+   "module": "openpyxl",
+   "min": "3.1.0",
+   "desc": "读取 Excel 表格与公式",
+   "closure": [
+    "et-xmlfile",
+    "openpyxl"
+   ],
+   "total": {
+    "3.10": 269009,
+    "3.11": 269009,
+    "3.12": 269009,
+    "3.13": 269009,
+    "3.14": 269009
+   }
+  },
+  {
+   "spec": "python-pptx",
+   "dist": "python-pptx",
+   "module": "pptx",
+   "min": "1.0.0",
+   "desc": "读取 PPT 演示文稿",
+   "closure": [
+    "lxml",
+    "pillow",
+    "python-pptx",
+    "typing-extensions",
+    "xlsxwriter"
+   ],
+   "total": {
+    "3.10": 8993653,
+    "3.11": 8995904,
+    "3.12": 8961558,
+    "3.13": 8957305,
+    "3.14": 9037878
+   }
+  },
+  {
+   "spec": "pymupdf",
+   "dist": "pymupdf",
+   "module": "pymupdf",
+   "min": "1.24.0",
+   "desc": "读取 PDF 与扫描内嵌图片",
+   "closure": [
+    "pymupdf"
+   ],
+   "total": {
+    "3.10": 16600000,
+    "3.11": 66165145,
+    "3.12": 66165145,
+    "3.13": 66165145,
+    "3.14": 66165145
+   }
+  },
+  {
+   "spec": "Pillow",
+   "dist": "pillow",
+   "module": "PIL",
+   "min": "10.0.0",
+   "desc": "读取与预处理图片文件",
+   "closure": [
+    "pillow"
+   ],
+   "total": {
+    "3.10": 4200000,
+    "3.11": 4200000,
+    "3.12": 4200000,
+    "3.13": 4200000,
+    "3.14": 4200000
+   }
   }
  ],
  "packages": {
@@ -503,6 +576,31 @@
     "3.14": {
      "file": "distro-1.9.0-py3-none-any.whl",
      "size": 20277
+    }
+   }
+  },
+  "et-xmlfile": {
+   "deps": [],
+   "files": {
+    "3.10": {
+     "file": "et_xmlfile-2.0.0-py3-none-any.whl",
+     "size": 18144
+    },
+    "3.11": {
+     "file": "et_xmlfile-2.0.0-py3-none-any.whl",
+     "size": 18144
+    },
+    "3.12": {
+     "file": "et_xmlfile-2.0.0-py3-none-any.whl",
+     "size": 18144
+    },
+    "3.13": {
+     "file": "et_xmlfile-2.0.0-py3-none-any.whl",
+     "size": 18144
+    },
+    "3.14": {
+     "file": "et_xmlfile-2.0.0-py3-none-any.whl",
+     "size": 18144
     }
    }
   },
@@ -837,6 +935,33 @@
     }
    }
   },
+  "openpyxl": {
+   "deps": [
+    "et-xmlfile"
+   ],
+   "files": {
+    "3.10": {
+     "file": "openpyxl-3.1.5-py2.py3-none-any.whl",
+     "size": 250865
+    },
+    "3.11": {
+     "file": "openpyxl-3.1.5-py2.py3-none-any.whl",
+     "size": 250865
+    },
+    "3.12": {
+     "file": "openpyxl-3.1.5-py2.py3-none-any.whl",
+     "size": 250865
+    },
+    "3.13": {
+     "file": "openpyxl-3.1.5-py2.py3-none-any.whl",
+     "size": 250865
+    },
+    "3.14": {
+     "file": "openpyxl-3.1.5-py2.py3-none-any.whl",
+     "size": 250865
+    }
+   }
+  },
   "opentelemetry-api": {
    "deps": [
     "typing-extensions"
@@ -861,6 +986,31 @@
     "3.14": {
      "file": "opentelemetry_api-1.46.2-py3-none-any.whl",
      "size": 66146
+    }
+   }
+  },
+  "pillow": {
+   "deps": [],
+   "files": {
+    "3.10": {
+     "file": "pillow-12.1.0-cp310-cp310-win_amd64.whl",
+     "size": 4200000
+    },
+    "3.11": {
+     "file": "pillow-12.1.0-cp311-cp311-win_amd64.whl",
+     "size": 4200000
+    },
+    "3.12": {
+     "file": "pillow-12.1.0-cp312-cp312-win_amd64.whl",
+     "size": 4200000
+    },
+    "3.13": {
+     "file": "pillow-12.1.0-cp313-cp313-win_amd64.whl",
+     "size": 4200000
+    },
+    "3.14": {
+     "file": "pillow-12.1.0-cp314-cp314-win_amd64.whl",
+     "size": 4200000
     }
    }
   },
@@ -1023,6 +1173,31 @@
     }
    }
   },
+  "pymupdf": {
+   "deps": [],
+   "files": {
+    "3.10": {
+     "file": "PyMuPDF-1.25.5-cp39-abi3-win_amd64.whl",
+     "size": 16600000
+    },
+    "3.11": {
+     "file": "pymupdf-2.3-cp311-abi3-win_amd64.whl",
+     "size": 66165145
+    },
+    "3.12": {
+     "file": "pymupdf-2.3-cp311-abi3-win_amd64.whl",
+     "size": 66165145
+    },
+    "3.13": {
+     "file": "pymupdf-2.3-cp311-abi3-win_amd64.whl",
+     "size": 66165145
+    },
+    "3.14": {
+     "file": "pymupdf-2.3-cp311-abi3-win_amd64.whl",
+     "size": 66165145
+    }
+   }
+  },
   "python-docx": {
    "deps": [
     "lxml",
@@ -1073,6 +1248,36 @@
     "3.14": {
      "file": "python_dotenv-1.2.4-py3-none-any.whl",
      "size": 23266
+    }
+   }
+  },
+  "python-pptx": {
+   "deps": [
+    "lxml",
+    "pillow",
+    "typing-extensions",
+    "xlsxwriter"
+   ],
+   "files": {
+    "3.10": {
+     "file": "python_pptx-1.0.2-py3-none-any.whl",
+     "size": 472920
+    },
+    "3.11": {
+     "file": "python_pptx-1.0.2-py3-none-any.whl",
+     "size": 472920
+    },
+    "3.12": {
+     "file": "python_pptx-1.0.2-py3-none-any.whl",
+     "size": 472920
+    },
+    "3.13": {
+     "file": "python_pptx-1.0.2-py3-none-any.whl",
+     "size": 472920
+    },
+    "3.14": {
+     "file": "python_pptx-1.0.2-py3-none-any.whl",
+     "size": 472920
     }
    }
   },
@@ -1438,6 +1643,31 @@
     "3.14": {
      "file": "websockets-17.4-cp314-cp314-win_amd64.whl",
      "size": 219137
+    }
+   }
+  },
+  "xlsxwriter": {
+   "deps": [],
+   "files": {
+    "3.10": {
+     "file": "xlsxwriter-3.3.0-py3-none-any.whl",
+     "size": 175600
+    },
+    "3.11": {
+     "file": "xlsxwriter-3.3.0-py3-none-any.whl",
+     "size": 175600
+    },
+    "3.12": {
+     "file": "xlsxwriter-3.3.0-py3-none-any.whl",
+     "size": 175600
+    },
+    "3.13": {
+     "file": "xlsxwriter-3.3.0-py3-none-any.whl",
+     "size": 175600
+    },
+    "3.14": {
+     "file": "xlsxwriter-3.3.0-py3-none-any.whl",
+     "size": 175600
     }
    }
   }

@@ -60,7 +60,8 @@ def main() -> int:
         cfg.audio["capture_mode"] = "mock"
 
     state = AppState(
-        allow_speak=False,  # 默认不让阿明说话，直到用户点「让阿明说话」
+        allow_speak=False,  # 默认不让阿明说话，直到用户明确要求发言/回答
+        auto_mute_after_reply=bool(cfg.speak_gate.get("auto_mute_after_reply", True)),
         assistant_name=cfg.assistant_name,
         live_model=cfg.live_model,
         provider=cfg.provider,

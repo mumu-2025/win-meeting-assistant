@@ -34,8 +34,10 @@ class TranscriptEntry:
     attribution_note: str = ""
     # 该句开始时间（首次收到这句转写的时刻）；ts 为该句转写完成的时刻
     start_ts: float = 0.0
-    # 会后分析写入：显示用说话人标签，如 本机用户 / 对方1 / 对方，未能区分是哪一位 / 阿明
+    # 会后分析或改名后的显示用说话人标签，如 说话人1 / 王总 / A1 / 阿明
     speaker_label: str = ""
+    # 不可变原始说话人标识（如 说话人1），用于可逆改名及同名多段声纹自动编号溯源
+    raw_speaker_label: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -93,6 +95,7 @@ class Bookmark:
     note: str = ""
     speaker_label: str = ""
     context_excerpt: str = ""
+    raw_speaker_label: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -217,7 +220,8 @@ class SessionRecorder:
         if not text:
             return None
         with self._lock:
-            resolved_label = self.resolve_speaker_label(speaker_label) if speaker_label else ""
+            raw_lb = (speaker_label or "").strip()
+            resolved_label = self.resolve_speaker_label(raw_lb) if raw_lb else ""
             entry = TranscriptEntry(
                 ts=ts or time.time(),
                 role=role,
@@ -228,6 +232,7 @@ class SessionRecorder:
                 attribution_note=attribution_note,
                 start_ts=start_ts or (ts or time.time()),
                 speaker_label=resolved_label,
+                raw_speaker_label=raw_lb,
             )
             if not self._active or self.transcript_path is None:
                 return entry
@@ -237,12 +242,81 @@ class SessionRecorder:
             self._rewrite_markdown()
         return entry
 
+    def _raw_label_of_entry(self, e: TranscriptEntry) -> str:
+        return (e.raw_speaker_label or e.speaker_label or self._display_label(e)).strip()
+
+    def _ordered_human_raw_labels(self, extra_raw: str = "") -> list[str]:
+        seen: list[str] = []
+        for e in self.entries:
+            if e.role in ("system", "ai"):
+                continue
+            raw = self._raw_label_of_entry(e)
+            if raw and raw not in seen:
+                seen.append(raw)
+        for k in self.speaker_aliases:
+            ks = str(k).strip()
+            if ks and ks not in seen:
+                seen.append(ks)
+        ex = (extra_raw or "").strip()
+        if ex and ex not in seen:
+            seen.append(ex)
+        return seen
+
+    def compute_speaker_display_map(
+        self,
+        *,
+        extra_raw: str = "",
+        alias_overrides: dict[str, str] | None = None,
+    ) -> tuple[dict[str, str], list[dict[str, Any]]]:
+        """计算不可变原始说话人 -> 最终显示名映射与对照表行。
+
+        若多位原始说话人被改成同名（如 说话人1 -> A 与 说话人2 -> A），
+        自动按出现顺序编号为 A1、A2，同时保留溯源关系。
+        """
+        with self._lock:
+            aliases = dict(self.speaker_aliases)
+            if alias_overrides is not None:
+                aliases.update({k: v for k, v in alias_overrides.items()})
+            raw_list = self._ordered_human_raw_labels(extra_raw=extra_raw)
+            entered_map: dict[str, str] = {}
+            counts: dict[str, int] = {}
+            for raw in raw_list:
+                entered = str(aliases.get(raw) or "").strip() or raw
+                entered_map[raw] = entered
+                counts[entered] = counts.get(entered, 0) + 1
+
+            seq_seen: dict[str, int] = {}
+            raw_to_display: dict[str, str] = {}
+            rows: list[dict[str, Any]] = []
+            for raw in raw_list:
+                entered = entered_map[raw]
+                if counts[entered] > 1:
+                    seq_seen[entered] = seq_seen.get(entered, 0) + 1
+                    display = f"{entered}{seq_seen[entered]}"
+                    merged_group = entered
+                    note = f"同名多段声纹，自动编号保留溯源（归属同一人：{entered}）"
+                else:
+                    display = entered
+                    merged_group = ""
+                    note = "已改名" if entered != raw else "未改名（保留原始标识）"
+                raw_to_display[raw] = display
+                rows.append({
+                    "raw": raw,
+                    "entered": entered,
+                    "display": display,
+                    "renamed": (entered != raw) or (display != raw),
+                    "merged_group": merged_group,
+                    "note": note,
+                })
+            return raw_to_display, rows
+
     def resolve_speaker_label(self, raw_label: str) -> str:
         lb = (raw_label or "").strip()
         if not lb:
             return ""
         with self._lock:
-            return self.speaker_aliases.get(lb, lb)
+            raw_to_display, _rows = self.compute_speaker_display_map(extra_raw=lb)
+            return raw_to_display.get(lb, self.speaker_aliases.get(lb, lb))
 
     def known_speaker_labels(self) -> list[str]:
         with self._lock:
@@ -255,28 +329,71 @@ class SessionRecorder:
                     seen.append(lb)
             return seen
 
-    def rename_speaker(self, old_label: str, new_name: str) -> int:
-        old_lb = (old_label or "").strip()
-        new_lb = (new_name or "").strip()
-        if not old_lb or not new_lb or old_lb == new_lb:
-            return 0
+    def speaker_preview_rows(self) -> list[dict[str, Any]]:
+        """返回供「说话人一键改名」弹窗使用的列表（含发言条数与代表性原话预览）。"""
         with self._lock:
-            # 维护原始标签 -> 新名字（若之前已有 A->B，再改 B->C 时更新为 A->C）
-            updated_aliases: dict[str, str] = {}
-            for k, v in self.speaker_aliases.items():
-                updated_aliases[k] = new_lb if v == old_lb else v
-            updated_aliases[old_lb] = new_lb
-            self.speaker_aliases = updated_aliases
+            raw_to_display, rows = self.compute_speaker_display_map()
+            by_raw: dict[str, list[str]] = {}
+            counts: dict[str, int] = {}
+            for e in self.entries:
+                if e.role in ("system", "ai") or not e.text.strip():
+                    continue
+                raw = self._raw_label_of_entry(e)
+                counts[raw] = counts.get(raw, 0) + 1
+                txt = e.text.strip().replace("\n", " ")
+                if len(txt) > 36:
+                    txt = txt[:36] + "…"
+                bucket = by_raw.setdefault(raw, [])
+                if len(bucket) < 2 and txt not in bucket:
+                    bucket.append(txt)
+            out: list[dict[str, Any]] = []
+            for r in rows:
+                raw = r["raw"]
+                if counts.get(raw, 0) == 0:
+                    continue
+                out.append({
+                    **r,
+                    "display": raw_to_display.get(raw, r["display"]),
+                    "count": counts.get(raw, 0),
+                    "samples": by_raw.get(raw, []),
+                })
+            return out
+
+    def apply_speaker_renames(self, raw_to_entered: dict[str, str]) -> int:
+        """按不可变原始说话人标识批量更新改名映射，并同步重写所有历史记录与书签。"""
+        with self._lock:
+            new_aliases = dict(self.speaker_aliases)
+            for raw, val in (raw_to_entered or {}).items():
+                r_key = (raw or "").strip()
+                if not r_key:
+                    continue
+                v_clean = (val or "").strip()
+                if not v_clean or v_clean == r_key:
+                    new_aliases.pop(r_key, None)
+                else:
+                    new_aliases[r_key] = v_clean
+            self.speaker_aliases = new_aliases
+            raw_to_display, _rows = self.compute_speaker_display_map()
 
             changed = 0
             for e in self.entries:
-                cur = e.speaker_label or self._display_label(e)
-                if cur == old_lb:
-                    e.speaker_label = new_lb
+                if e.role in ("system", "ai"):
+                    continue
+                raw = self._raw_label_of_entry(e)
+                if not e.raw_speaker_label:
+                    e.raw_speaker_label = raw
+                new_disp = raw_to_display.get(raw, raw)
+                if e.speaker_label != new_disp:
+                    e.speaker_label = new_disp
                     changed += 1
             for bm in self.bookmarks:
-                if bm.speaker_label == old_lb:
-                    bm.speaker_label = new_lb
+                raw_bm = (bm.raw_speaker_label or bm.speaker_label or "").strip()
+                if not raw_bm:
+                    continue
+                if not bm.raw_speaker_label:
+                    bm.raw_speaker_label = raw_bm
+                bm.speaker_label = raw_to_display.get(raw_bm, bm.speaker_label)
+
             if self.session_dir is not None:
                 try:
                     (self.session_dir / "speaker_aliases.json").write_text(
@@ -289,6 +406,21 @@ class SessionRecorder:
                     pass
             self.rewrite_files()
         return changed
+
+    def rename_speaker(self, old_label: str, new_name: str) -> int:
+        old_lb = (old_label or "").strip()
+        new_lb = (new_name or "").strip()
+        if not old_lb or not new_lb or old_lb == new_lb:
+            return 0
+        with self._lock:
+            raw_to_display, _rows = self.compute_speaker_display_map()
+            target_raw = old_lb
+            if old_lb not in raw_to_display:
+                for raw, disp in raw_to_display.items():
+                    if disp == old_lb:
+                        target_raw = raw
+                        break
+            return self.apply_speaker_renames({target_raw: new_lb})
 
     def _save_bookmarks(self) -> None:
         if self.session_dir is None:
@@ -307,9 +439,11 @@ class SessionRecorder:
                     last_entry = e
                     break
             spk = ""
+            raw_spk = ""
             excerpt = ""
             if last_entry is not None:
                 spk = last_entry.speaker_label or self._display_label(last_entry)
+                raw_spk = self._raw_label_of_entry(last_entry)
                 t = last_entry.text.strip()
                 excerpt = t[:80] + ("…" if len(t) > 80 else "")
             bm = Bookmark(
@@ -317,6 +451,7 @@ class SessionRecorder:
                 note=(note or "").strip() or "重点标记",
                 speaker_label=spk,
                 context_excerpt=excerpt,
+                raw_speaker_label=raw_spk,
             )
             self.bookmarks.append(bm)
             if self.session_dir is not None:
@@ -402,7 +537,14 @@ class SessionRecorder:
         with self._lock:
             items = list(self.entries)
             bms = list(self.bookmarks)
-        lines = []
+            _map, alias_rows = self.compute_speaker_display_map()
+        lines: list[str] = []
+        renamed_rows = [r for r in alias_rows if r.get("renamed")]
+        if renamed_rows:
+            lines.append("【说话人名称对照（归纳立场与待办责任人时请参照；同名自动编号如 A1/A2 同属同一参会人 A 的声纹分段）】")
+            for r in renamed_rows:
+                lines.append(f"- 改名前：{r['raw']} → 改名后填写：{r['entered']} → 正文显示：{r['display']}（{r['note']}）")
+            lines.append("")
         for e in items:
             if e.role == "system":
                 continue

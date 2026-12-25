@@ -6,7 +6,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from app.config import AppConfig, format_context_block
+from app.config import AppConfig, CONTEXT_MAX_CHARS, format_context_block
 
 
 V10_CORE_REQUIREMENTS = (
@@ -98,7 +98,7 @@ def build_summary_prompt(
 ) -> tuple[str, str, str]:
     chosen_key = template_key or str((cfg.context or {}).get("summary_template") or "general")
     t_key, t_label, reqs = get_summary_template(chosen_key)
-    ctx_block = format_context_block(cfg, max_bg_chars=3000)
+    ctx_block = format_context_block(cfg, max_bg_chars=CONTEXT_MAX_CHARS)
     extra_rule = (
         "并且必须额外完整输出第 7 项【专项细化】章节，不得与第 1～6 项合并省略。"
         if t_key != "general"
@@ -171,21 +171,40 @@ def ask_transcript_question(
             "provider": cfg.provider,
             "model": None,
         }
-    ctx_block = format_context_block(cfg, max_bg_chars=2000)
+    ctx_block = format_context_block(cfg, max_bg_chars=CONTEXT_MAX_CHARS)
+    web_block = ""
+    web_used = False
+    web_source = ""
+    from app.web_search import is_web_search_enabled, search_web_for_meeting, should_search_web
+
+    if is_web_search_enabled(cfg) and should_search_web(q):
+        wres = search_web_for_meeting(q, cfg, timeout_sec=15.0)
+        if wres.ok and wres.summary:
+            web_used = True
+            web_source = wres.source
+            web_block = f"【实时联网检索结果（来源：{wres.source}）】\n{wres.summary}\n\n"
     prompt = (
         "你是会议记录静默分析助手。用户正在针对一场会议的转写记录和重点标记向你文字提问。\n"
         "请遵守以下规则：\n"
-        "1. 严格依据下方提供的【会议发言记录】（及会前背景）作答，引用具体说话人和时间点（如 [01:20] 说话人1）；\n"
-        "2. 如果记录中没有提到相关信息，请直接说明“当前会议记录中尚未提及这一点”，不要编造；\n"
+        "1. 综合下方【会议发言记录】、【会前背景】（如有）以及【实时联网检索结果】（如有）作答，"
+        "引用具体说话人和时间点（如 [01:20] 说话人1），并简明标注哪些信息来自联网搜索；\n"
+        "2. 如果记录、背景和联网结果中都没有提到相关信息，请直接说明“当前资料中尚未提及这一点”，不要编造；\n"
         "3. 回答简洁清晰、重点突出，使用简体中文。\n\n"
         + ((ctx_block + "\n\n") if ctx_block else "")
+        + web_block
         + "【会议发言记录】\n"
         + transcript_text.strip()
         + "\n\n【用户提问】\n"
         + q
     )
     answer, meta = _call_provider_text_llm(cfg, prompt, empty_placeholder="（未能生成回答）")
-    return {"answer": answer, "question": q, **meta}
+    return {
+        "answer": answer,
+        "question": q,
+        "web_search_used": web_used,
+        "web_search_source": web_source,
+        **meta,
+    }
 
 
 def _summarize_with_provider(cfg: AppConfig, transcript_text: str) -> tuple[str, dict[str, Any]]:
@@ -218,7 +237,8 @@ def _call_provider_text_llm(
         if not cfg.dashscope_api_key:
             raise ValueError("缺少 DASHSCOPE_API_KEY，无法调用文字模型。")
         model = cfg.summary_model or cfg.active_provider_cfg.get("summary_model") or "qwen-plus"
-        text = _dashscope_text(cfg.dashscope_api_key, model, prompt)
+        bypass = bool(cfg.active_provider_cfg.get("bypass_proxy", True))
+        text = _dashscope_text(cfg.dashscope_api_key, model, prompt, bypass_proxy=bypass)
         return text, {"provider": "qwen", "model": model, "fallback": None}
 
     if name in ("doubao", "volc", "volcengine", "bytedance", "seedrealtime"):
@@ -243,8 +263,14 @@ def _call_provider_text_llm(
                     text = (getattr(resp, "text", None) or "").strip() or empty_placeholder
                     return text, {"provider": "gemini", "model": gm_model, "fallback": "auto_fallback_gemini_ark_401"}
                 if cfg.dashscope_api_key:
-                    qw_model = (cfg.providers.get("qwen") or {}).get("summary_model") or "qwen-plus"
-                    text = _dashscope_text(cfg.dashscope_api_key, qw_model, prompt)
+                    qw_cfg = dict(cfg.providers.get("qwen") or {})
+                    qw_model = qw_cfg.get("summary_model") or "qwen-plus"
+                    text = _dashscope_text(
+                        cfg.dashscope_api_key,
+                        qw_model,
+                        prompt,
+                        bypass_proxy=bool(qw_cfg.get("bypass_proxy", True)),
+                    )
                     return text, {"provider": "qwen", "model": qw_model, "fallback": "auto_fallback_qwen_ark_401"}
                 raise ValueError(
                     "豆包语音 Key（openspeech）与火山方舟（Ark）文字总结接口密钥相互独立，不能混用（HTTP "
@@ -256,7 +282,7 @@ def _call_provider_text_llm(
     raise ValueError(f"未知 provider: {name}")
 
 
-def _dashscope_text(api_key: str, model: str, prompt: str) -> str:
+def _dashscope_text(api_key: str, model: str, prompt: str, *, bypass_proxy: bool = True) -> str:
     url = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
     body = {
         "model": model,
@@ -271,7 +297,12 @@ def _dashscope_text(api_key: str, model: str, prompt: str) -> str:
         },
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=120) as resp:
+    opener = (
+        urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        if bypass_proxy
+        else urllib.request.build_opener()
+    )
+    with opener.open(req, timeout=120) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     return (
         data.get("choices", [{}])[0].get("message", {}).get("content", "").strip()
@@ -295,7 +326,13 @@ def _openai_chat(api_key: str, model: str, prompt: str, p_cfg: dict) -> str:
         },
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=120) as resp:
+    bypass_proxy = bool(p_cfg.get("bypass_proxy", True))
+    opener = (
+        urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        if bypass_proxy
+        else urllib.request.build_opener()
+    )
+    with opener.open(req, timeout=120) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     return (
         data.get("choices", [{}])[0].get("message", {}).get("content", "").strip()

@@ -46,8 +46,24 @@ class _DoubaoCueSession:
         self._provider = provider
         self._ws = ws
 
-    async def send_text_cue(self, text: str, *, request_response: bool = False) -> None:
-        await self._provider._send_cue_frame(self._ws, text, request_response=request_response)
+    async def send_text_cue(
+        self,
+        text: str,
+        *,
+        request_response: bool = False,
+        speak_text: str = "",
+    ) -> None:
+        await self._provider._send_cue_frame(
+            self._ws,
+            text,
+            request_response=request_response,
+            speak_text=speak_text,
+        )
+
+    async def cancel_active(self) -> None:
+        self._provider._out_buf.clear()
+        self._provider._last_ai_audio_ts = 0.0
+        await self._provider._cancel(self._ws, force=True)
 
 
 class DoubaoSeedRealtimeProvider(BaseRealtimeProvider):
@@ -73,12 +89,16 @@ class DoubaoSeedRealtimeProvider(BaseRealtimeProvider):
         self._last_allow: bool | None = None
         self._response_active = False
         self._response_started_ts: float = 0.0
+        self._active_response_id: str | None = None
+        self._last_cancel_ts: float = 0.0
         self._last_ai_audio_ts: float = 0.0
         self._silence_tail_chunks: int = 0
         self._muted: bool = False
         self._user_speaking: bool = False
         self._last_asr_ts: float = 0.0
         self._in_last_delta: str = ""
+        self._audio_is_playing: Callable[[], bool] = lambda: False
+        self._stop_playback: Callable[[], None] = lambda: None
 
     @property
     def is_response_active(self) -> bool:
@@ -115,18 +135,25 @@ class DoubaoSeedRealtimeProvider(BaseRealtimeProvider):
             },
         }
 
-    async def _send_cue_frame(self, ws, text: str, *, request_response: bool) -> None:
+    async def _send_cue_frame(
+        self,
+        ws,
+        text: str,
+        *,
+        request_response: bool,
+        speak_text: str = "",
+    ) -> None:
         # 豆包 Seed-Realtime 官方协议无 response.create，conversation.item.create 仅用于
         # 成对 QA 历史上下文或 FC 回传（不触发播报），故这里统一用 session.update 更新提示词，
-        # 仅在完全静默的手动唤醒场景下发送 speech_text_buffer.commit 播报简短回应。
+        # 并在允许且静默时用 speech_text_buffer.commit 播报对应内容（若未指定则用简短回应）。
         base_prompt = (
             update_prompt_gate(self._system_prompt, bool(self.state.allow_speak))
             if self._system_prompt
             else ""
         )
         snippet = (text or "").strip()
-        if len(snippet) > 600:
-            snippet = snippet[:600] + "…"
+        if len(snippet) > 1600:
+            snippet = snippet[:1600] + "…"
         merged = f"{base_prompt}\n\n{snippet}".strip() if base_prompt and snippet else (base_prompt or snippet)
         if merged:
             try:
@@ -146,15 +173,19 @@ class DoubaoSeedRealtimeProvider(BaseRealtimeProvider):
             request_response
             and not self._response_active
             and not self._user_speaking
-            and (time.monotonic() - self._last_asr_ts) > 2.5
+            and not self._audio_is_playing()
+            and (bool(speak_text.strip()) or (time.monotonic() - self._last_asr_ts) > 2.5)
         ):
+            tts_text = speak_text.strip() or "我在听，大家请继续，或者直接问我问题。"
+            if len(tts_text) > 500:
+                tts_text = tts_text[:500] + "…"
             try:
                 await ws.send(
                     json.dumps(
                         {
                             "type": "speech_text_buffer.commit",
                             "event_id": str(uuid.uuid4()),
-                            "text": "我在听，大家请继续，或者直接问我问题。",
+                            "text": tts_text,
                         },
                         ensure_ascii=False,
                     )
@@ -181,13 +212,22 @@ class DoubaoSeedRealtimeProvider(BaseRealtimeProvider):
         if not allow:
             await self._cancel(ws)
 
-    async def _cancel(self, ws) -> None:
+    async def _cancel(self, ws, *, force: bool = False) -> None:
+        now = time.monotonic()
         try:
-            await ws.send(json.dumps({"type": "response.cancel", "event_id": str(uuid.uuid4())}))
+            self._stop_playback()
         except Exception:
             pass
         self._response_active = False
         self._response_started_ts = 0.0
+        self._active_response_id = None
+        if not force and self._last_cancel_ts and (now - self._last_cancel_ts) < 0.5:
+            return
+        self._last_cancel_ts = now
+        try:
+            await ws.send(json.dumps({"type": "response.cancel", "event_id": str(uuid.uuid4())}))
+        except Exception:
+            pass
 
     async def _wait_for_session_created(self, ws, timeout_sec: float = 6.0) -> str | None:
         from app.api_errors import error_event_to_exception
@@ -228,8 +268,9 @@ class DoubaoSeedRealtimeProvider(BaseRealtimeProvider):
         headers = self.build_headers()
         connect_kwargs: dict[str, Any] = {
             "additional_headers": headers,
-            "ping_interval": 20,
-            "ping_timeout": 20,
+            "ping_interval": 15,
+            "ping_timeout": 30,
+            "close_timeout": 5,
         }
         if self.bypass_proxy:
             connect_kwargs["proxy"] = None
@@ -240,6 +281,8 @@ class DoubaoSeedRealtimeProvider(BaseRealtimeProvider):
         self._session_ok = False
         self._response_active = False
         self._response_started_ts = 0.0
+        self._active_response_id = None
+        self._last_cancel_ts = 0.0
         self._last_ai_audio_ts = 0.0
         self._silence_tail_chunks = 0
         self._muted = False
@@ -310,8 +353,21 @@ class DoubaoSeedRealtimeProvider(BaseRealtimeProvider):
                 # 防止服务端漏发 response.done 导致 _response_active 卡死并永久屏蔽麦克风
                 self._response_active = False
                 self._response_started_ts = 0.0
+                self._active_response_id = None
 
-            if self._response_active or (self._last_ai_audio_ts and (now - self._last_ai_audio_ts) < 0.7):
+            # 仅在允许发言且 AI 正在回复/播音时屏蔽上行回声；
+            # 阿明禁言期间持续推送所有参会人音频，确保发言 100% 被转写记录！
+            if self.state.allow_speak and (
+                self._response_active
+                or self._audio_is_playing()
+                or (self._last_ai_audio_ts and (now - self._last_ai_audio_ts) < 0.6)
+            ):
+                if not self._muted:
+                    try:
+                        await ws.send(json.dumps({"type": "input_audio_mute.commit", "event_id": str(uuid.uuid4())}))
+                        self._muted = True
+                    except Exception:
+                        pass
                 await asyncio.sleep(0.02)
                 continue
 
@@ -402,23 +458,37 @@ class DoubaoSeedRealtimeProvider(BaseRealtimeProvider):
                 from app.api_errors import error_event_to_exception
                 raise error_event_to_exception(event)
             if low in ("response.created", "response.output_audio.started"):
+                rid = str(event.get("response_id") or (event.get("response") or {}).get("id") or "")
+                if not self.state.allow_speak:
+                    await self._cancel(ws)
+                    continue
+                if self._response_active and self._active_response_id and rid and rid != self._active_response_id:
+                    # 防止两个 AI 响应同时播报：先掐断旧回复再切换到新回复
+                    await self._cancel(ws, force=True)
                 self._response_active = True
                 self._response_started_ts = time.monotonic()
+                if rid:
+                    self._active_response_id = rid
                 continue
 
-            # 下行音频
+            # 下行音频（校验 response_id 丢弃过期回复的迟到音频包）
             audio_b64 = ""
             if low in ("response.output_audio.delta", "response.audio.delta", "audio.stream", "ttsresponse"):
                 audio_b64 = str(event.get("delta") or event.get("audio") or (event.get("data") or {}).get("audio") or "")
             if audio_b64:
+                rid = str(event.get("response_id") or (event.get("response") or {}).get("id") or "")
+                if not self.state.allow_speak:
+                    await self._cancel(ws)
+                    continue
+                if self._active_response_id and rid and rid != self._active_response_id:
+                    continue
                 self._response_active = True
                 self._response_started_ts = time.monotonic()
+                if rid and not self._active_response_id:
+                    self._active_response_id = rid
                 pcm = base64.b64decode(audio_b64)
-                if self.state.allow_speak:
-                    self._last_ai_audio_ts = time.monotonic()
-                    await on_audio_output(pcm)
-                else:
-                    await self._cancel(ws)
+                self._last_ai_audio_ts = time.monotonic()
+                await on_audio_output(pcm)
                 continue
 
             # 用户输入转写：开始 / 流式增量（累计全文算差量）/ 完成 / 失败
@@ -465,6 +535,7 @@ class DoubaoSeedRealtimeProvider(BaseRealtimeProvider):
                 continue
 
             # AI 文本输出（Seed-Realtime 1.3.0.0 实际下发 response.output_text.*）
+            # 静默记录模式下严禁记录或回调未播出回复，并立即取消服务端生成
             if low in (
                 "response.output_text.delta",
                 "response.output_audio_transcript.delta",
@@ -472,10 +543,14 @@ class DoubaoSeedRealtimeProvider(BaseRealtimeProvider):
                 "response.text.delta",
                 "chatresponse",
             ):
+                if not self.state.allow_speak:
+                    self._out_buf.clear()
+                    await self._cancel(ws)
+                    continue
                 delta = str(event.get("delta") or event.get("content") or event.get("text") or "")
                 if delta:
                     self._out_buf.append(delta)
-                    on_output_transcript(delta, False, not self.state.allow_speak)
+                    on_output_transcript(delta, False, False)
                 continue
 
             if low in (
@@ -486,17 +561,27 @@ class DoubaoSeedRealtimeProvider(BaseRealtimeProvider):
                 "chatended",
                 "ttsended",
             ):
+                if not self.state.allow_speak:
+                    self._out_buf.clear()
+                    continue
                 full = "".join(self._out_buf).strip() or str(event.get("transcript") or event.get("text") or "").strip()
                 self._out_buf.clear()
                 if full:
-                    on_output_transcript(full, True, not self.state.allow_speak)
+                    on_output_transcript(full, True, False)
                 continue
 
             if low in ("response.done", "response.canceled", "response.cancelled"):
+                rid = str(event.get("response_id") or (event.get("response") or {}).get("id") or "")
+                if rid and self._active_response_id and rid != self._active_response_id:
+                    continue
                 self._response_active = False
                 self._response_started_ts = 0.0
+                self._active_response_id = None
+                if not self.state.allow_speak:
+                    self._out_buf.clear()
+                    continue
                 if self._out_buf:
                     full = "".join(self._out_buf).strip()
                     self._out_buf.clear()
                     if full:
-                        on_output_transcript(full, True, not self.state.allow_speak)
+                        on_output_transcript(full, True, False)

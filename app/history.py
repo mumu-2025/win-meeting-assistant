@@ -10,6 +10,21 @@ from app.session_recorder import ROLE_LABELS, Bookmark, SessionRecorder, Transcr
 from app.speaker_count import SpeakerAnalysis
 
 
+def find_session_docx(session_dir: Path) -> Path | None:
+    """兼容新版「日期_时间_主题的会后总结.docx」与旧版「会后总结.docx」。"""
+    if not session_dir.exists() or not session_dir.is_dir():
+        return None
+    matches = [
+        p for p in session_dir.glob("*会后总结.docx")
+        if p.is_file() and not p.name.startswith("~$")
+    ]
+    if matches:
+        matches.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+        return matches[0]
+    legacy = session_dir / "会后总结.docx"
+    return legacy if legacy.exists() else None
+
+
 def _safe_read_json(path: Path) -> Any:
     if not path.exists():
         return None
@@ -147,8 +162,8 @@ def list_meeting_sessions(root_dir: str | Path, query: str = "") -> list[dict[st
             except Exception:
                 summary_text = ""
 
-        docx_path = d / "会后总结.docx"
-        has_docx = docx_path.exists()
+        docx_path = find_session_docx(d)
+        has_docx = docx_path is not None
 
         started_at = str(meta.get("started_at") or "").replace("T", " ")
         if not started_at:
@@ -231,8 +246,7 @@ def load_recorder_from_session_dir(
         text = str(r.get("text") or "").strip()
         if not text:
             continue
-        raw_lb = str(r.get("speaker_label") or "").strip()
-        resolved_lb = rec.speaker_aliases.get(raw_lb, raw_lb) if raw_lb else ""
+        raw_lb = str(r.get("raw_speaker_label") or r.get("speaker_label") or "").strip()
         ts = float(r.get("ts") or 0.0)
         start_ts = float(r.get("start_ts") or ts)
         rec.entries.append(
@@ -245,7 +259,8 @@ def load_recorder_from_session_dir(
                 speaker_id=str(r.get("speaker_id") or ""),
                 attribution_note=str(r.get("attribution_note") or ""),
                 start_ts=start_ts,
-                speaker_label=resolved_lb,
+                speaker_label=str(r.get("speaker_label") or raw_lb),
+                raw_speaker_label=raw_lb,
             )
         )
 
@@ -254,15 +269,29 @@ def load_recorder_from_session_dir(
         for b in bms:
             if not isinstance(b, dict):
                 continue
-            spk = str(b.get("speaker_label") or "").strip()
+            raw_spk = str(b.get("raw_speaker_label") or b.get("speaker_label") or "").strip()
             rec.bookmarks.append(
                 Bookmark(
                     ts=float(b.get("ts") or 0.0),
                     note=str(b.get("note") or "重点标记").strip(),
-                    speaker_label=rec.speaker_aliases.get(spk, spk) if spk else "",
+                    speaker_label=str(b.get("speaker_label") or raw_spk),
                     context_excerpt=str(b.get("context_excerpt") or "").strip(),
+                    raw_speaker_label=raw_spk,
                 )
             )
+    # 按不可变 raw_speaker_label 统一还原最新显示名与同名自动编号（A1/A2）
+    if rec.speaker_aliases:
+        raw_to_disp, _rows = rec.compute_speaker_display_map()
+        for e in rec.entries:
+            if e.role in ("system", "ai"):
+                continue
+            raw_k = (e.raw_speaker_label or e.speaker_label).strip()
+            if raw_k in raw_to_disp:
+                e.speaker_label = raw_to_disp[raw_k]
+        for bm in rec.bookmarks:
+            raw_k = (bm.raw_speaker_label or bm.speaker_label).strip()
+            if raw_k in raw_to_disp:
+                bm.speaker_label = raw_to_disp[raw_k]
 
     analysis: SpeakerAnalysis | None = None
     sp_data = _safe_read_json(d / "speakers.json")

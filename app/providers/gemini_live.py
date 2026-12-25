@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any, Callable, Optional
 
 from google import genai
@@ -38,10 +39,30 @@ class GeminiLiveProvider(BaseRealtimeProvider):
         self.model = str(cfg.get("model") or cfg.get("live_model") or "gemini-live-1")
         self.voice = str(cfg.get("voice", "Kore"))
         self.language_code = str(cfg.get("language_code", "zh-Hans"))
+        self.web_search_enabled = bool(cfg.get("web_search_enabled", True))
         self.state = state
         self._input_buf: list[str] = []
         self._output_buf: list[str] = []
         self._sent_audio_in_turn = False
+        self._response_active: bool = False
+        self._response_started_ts: float = 0.0
+        self._last_ai_audio_ts: float = 0.0
+        self._audio_is_playing: Callable[[], bool] = lambda: False
+        self._stop_playback: Callable[[], None] = lambda: None
+
+    @property
+    def is_response_active(self) -> bool:
+        return bool(self._response_active)
+
+    def cancel_active(self) -> None:
+        self._output_buf.clear()
+        self._response_active = False
+        self._response_started_ts = 0.0
+        self._last_ai_audio_ts = 0.0
+        try:
+            getattr(self, "_stop_playback", lambda: None)()
+        except Exception:
+            pass
 
     def _live_config(self, system_prompt: str) -> types.LiveConnectConfig:
         compression = types.ContextWindowCompressionConfig(
@@ -55,14 +76,17 @@ class GeminiLiveProvider(BaseRealtimeProvider):
         # 部分 Gemini Live 模型不接受 "zh-Hans" 这类语言码；默认留空由提示词引导中文。
         if self.language_code and self.language_code.strip().lower() not in ("zh-hans", "zh", "auto"):
             speech_kwargs["language_code"] = self.language_code.strip()
-        return types.LiveConnectConfig(
-            response_modalities=["AUDIO"],
-            system_instruction=types.Content(parts=[types.Part.from_text(text=system_prompt)]),
-            speech_config=types.SpeechConfig(**speech_kwargs),
-            input_audio_transcription=types.AudioTranscriptionConfig(),
-            output_audio_transcription=types.AudioTranscriptionConfig(),
-            context_window_compression=compression,
-        )
+        kwargs: dict[str, Any] = {
+            "response_modalities": ["AUDIO"],
+            "system_instruction": types.Content(parts=[types.Part.from_text(text=system_prompt)]),
+            "speech_config": types.SpeechConfig(**speech_kwargs),
+            "input_audio_transcription": types.AudioTranscriptionConfig(),
+            "output_audio_transcription": types.AudioTranscriptionConfig(),
+            "context_window_compression": compression,
+        }
+        if getattr(self, "web_search_enabled", True):
+            kwargs["tools"] = [types.Tool(google_search=types.GoogleSearch())]
+        return types.LiveConnectConfig(**kwargs)
 
     async def run_session(
         self,
@@ -80,6 +104,9 @@ class GeminiLiveProvider(BaseRealtimeProvider):
             print(f"[引擎] Gemini Live 已连接 model={self.model} voice={self.voice}")
             self.state.set_connection_info(True, f"已连麦（{self.model}）")
             self._sent_audio_in_turn = False
+            self._response_active = False
+            self._response_started_ts = 0.0
+            self._last_ai_audio_ts = 0.0
             send_task = asyncio.create_task(self._send(session, get_audio_chunk, should_stop))
             recv_task = asyncio.create_task(
                 self._recv(session, on_audio_output, on_input_transcript, on_output_transcript, should_stop)
@@ -106,6 +133,20 @@ class GeminiLiveProvider(BaseRealtimeProvider):
         while not should_stop():
             pcm = await get_audio_chunk()
             now = time.monotonic()
+            if self._response_active and self._response_started_ts and (now - max(self._response_started_ts, self._last_ai_audio_ts)) >= 10.0:
+                self._response_active = False
+                self._response_started_ts = 0.0
+
+            # 仅在允许发言且 AI 正在回复/播音时暂停推送上行音频防双语音重叠与回声；
+            # 阿明禁言期间持续推送，保证其他人发言 100% 被转写记录！
+            if self.state.allow_speak and (
+                self._response_active
+                or self._audio_is_playing()
+                or (self._last_ai_audio_ts and (now - self._last_ai_audio_ts) < 0.6)
+            ):
+                await asyncio.sleep(0.02)
+                continue
+
             if pcm:
                 await session.send_realtime_input(
                     audio=types.Blob(data=pcm, mime_type="audio/pcm;rate=16000")
@@ -133,6 +174,12 @@ class GeminiLiveProvider(BaseRealtimeProvider):
             # 禁言时不向自动 VAD 会话发 activity_start/end（会导致服务端 1007 断连），只丢弃播出。
             if self.state.consume_interrupt() and not self.state.allow_speak:
                 self._output_buf.clear()
+                self._response_active = False
+                self._response_started_ts = 0.0
+                try:
+                    self._stop_playback()
+                except Exception:
+                    pass
             if on_tick is not None:
                 try:
                     await on_tick(session)
@@ -149,8 +196,14 @@ class GeminiLiveProvider(BaseRealtimeProvider):
                     sc = getattr(response, "server_content", None)
                     if sc is not None:
                         if getattr(sc, "interrupted", False):
+                            # 打断时只清 AI 输出缓冲并停播，绝不 continue 丢弃同帧用户的 input_transcription！
                             self._output_buf.clear()
-                            continue
+                            self._response_active = False
+                            self._response_started_ts = 0.0
+                            try:
+                                getattr(self, "_stop_playback", lambda: None)()
+                            except Exception:
+                                pass
                         inp = getattr(sc, "input_transcription", None)
                         if inp is not None:
                             text = getattr(inp, "text", None) or ""
@@ -167,17 +220,21 @@ class GeminiLiveProvider(BaseRealtimeProvider):
                         if out is not None:
                             text = getattr(out, "text", None) or ""
                             finished = bool(getattr(out, "finished", False))
-                            allow = self.state.allow_speak
-                            if text:
-                                self._output_buf.append(text)
-                                on_output_transcript(text, False, not allow)
-                            if finished:
-                                full = "".join(self._output_buf).strip()
+                            if not self.state.allow_speak:
                                 self._output_buf.clear()
-                                if full:
-                                    on_output_transcript(full, True, not allow)
+                            else:
+                                if text:
+                                    self._output_buf.append(text)
+                                    on_output_transcript(text, False, False)
+                                if finished:
+                                    full = "".join(self._output_buf).strip()
+                                    self._output_buf.clear()
+                                    if full:
+                                        on_output_transcript(full, True, False)
                         # 一轮结束时把缓冲里未标记 finished 的输入/输出转写全部落盘。
                         if getattr(sc, "turn_complete", False):
+                            self._response_active = False
+                            self._response_started_ts = 0.0
                             if self._input_buf:
                                 full_in = "".join(self._input_buf).strip()
                                 self._input_buf.clear()
@@ -186,12 +243,20 @@ class GeminiLiveProvider(BaseRealtimeProvider):
                             if self._output_buf:
                                 full_out = "".join(self._output_buf).strip()
                                 self._output_buf.clear()
-                                if full_out:
-                                    on_output_transcript(full_out, True, not self.state.allow_speak)
+                                if full_out and self.state.allow_speak:
+                                    on_output_transcript(full_out, True, False)
                     data = getattr(response, "data", None)
                     if data:
                         if self.state.allow_speak:
+                            self._response_active = True
+                            self._response_started_ts = time.monotonic()
+                            self._last_ai_audio_ts = time.monotonic()
                             await on_audio_output(data)
+                        else:
+                            try:
+                                getattr(self, "_stop_playback", lambda: None)()
+                            except Exception:
+                                pass
             except Exception:
                 if should_stop():
                     return

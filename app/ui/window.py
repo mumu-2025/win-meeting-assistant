@@ -20,14 +20,23 @@ from app.audio.engine import (
     test_microphone,
 )
 from app.config import (
+    APP_VERSION,
+    CONTEXT_MAX_CHARS,
+    CONTEXT_REALTIME_OPTIMAL_CHARS,
     DEFAULT_PROVIDER_META,
     PROVIDER_CHOICES,
     default_model_for_provider,
     default_ws_url_for_provider,
     key_for_provider,
     normalize_provider,
-    read_context_file,
     save_local_settings,
+)
+from app.context_parser import (
+    LegacyOfficeFormatError,
+    append_file_to_background,
+    format_file_block,
+    parse_context_file,
+    remove_file_from_background,
 )
 from app.history import load_session_transcript_text
 from app.session_recorder import fmt_rel
@@ -104,8 +113,11 @@ def run_ui(
     if on_next is None:
         on_next = lambda: controller.start_next_meeting(True)
 
+    cfg = controller.cfg
+    name = cfg.assistant_name
+
     root = tk.Tk()
-    root.title("阿明 · 多人会议语音助手")
+    root.title(f"{name} · 多人会议语音助手 v{APP_VERSION}")
     try:
         app_icon = create_app_icon(root, size=64)
         root.iconphoto(True, app_icon)
@@ -282,9 +294,6 @@ def run_ui(
     )
     root.option_add("*Font", (FONT, 9))
 
-    cfg = controller.cfg
-    name = cfg.assistant_name
-
     # ---------- 外层自适应纵向滚动容器 ----------
     outer = tk.Frame(root, bg=BG_PAGE)
     outer.pack(fill=tk.BOTH, expand=True)
@@ -375,50 +384,57 @@ def run_ui(
         body.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         return body, stripe, shell
 
-    # ---------- 顶部现代卡片式顶栏（清爽无冗余副标题） ----------
-    header_card = tk.Frame(
-        page,
-        bg=BG_CARD,
-        highlightbackground=BORDER,
-        highlightthickness=1,
-        padx=int(14 * min(dpi_scale, 1.3)),
-        pady=int(9 * min(dpi_scale, 1.2)),
-    )
-    header_card.pack(fill=tk.X, pady=(0, int(10 * min(dpi_scale, 1.3))))
+    # ================================================================
+    # 1. 模型与密钥（最顶行同时集成：共享屏幕隐身 / 窗口置顶 / 状态胶囊 / 展开设置）
+    # ================================================================
+    has_initial_key = bool(key_for_provider(cfg))
+    card1, _c1_stripe, _c1_shell = make_card(page, accent_color=INDIGO)
 
-    brand_bar = tk.Frame(header_card, bg=PRIMARY, width=max(4, int(round(4 * min(dpi_scale, 1.4)))), height=int(22 * min(dpi_scale, 1.4)))
-    brand_bar.pack(side=tk.LEFT, padx=(0, int(10 * min(dpi_scale, 1.2))))
-    tk.Label(
-        header_card,
-        text=f"{name} · 多人会议语音助手",
-        font=(FONT, 14, "bold"),
-        bg=BG_CARD,
-        fg=TEXT_MAIN,
-    ).pack(side=tk.LEFT, anchor="center")
+    c1_head = tk.Frame(card1, bg=BG_CARD)
+    c1_head.pack(fill=tk.X)
+    tk.Label(c1_head, text="1. 模型与密钥", font=(FONT, 11, "bold"), bg=BG_CARD, fg=TEXT_MAIN).pack(side=tk.LEFT)
+    c1_summary_var = tk.StringVar(
+        value=f"{cfg.provider_label} · 已保存"
+        if has_initial_key
+        else "⚠ 请先填 API Key"
+    )
+    c1_summary_lbl = tk.Label(
+        c1_head,
+        textvariable=c1_summary_var,
+        font=(FONT, 9, "bold" if not has_initial_key else "normal"),
+        bg=SUCCESS_BG if has_initial_key else WARN_BG,
+        fg=SUCCESS if has_initial_key else WARN,
+        padx=7,
+        pady=2,
+    )
+    c1_summary_lbl.pack(side=tk.LEFT, padx=(8, 0))
+
+    toggle_cfg_btn = ttk.Button(c1_head, text="收起" if not has_initial_key else "展开设置")
+    toggle_cfg_btn.pack(side=tk.RIGHT)
 
     top_badge_var = tk.StringVar(value="未在开会")
     top_badge = tk.Label(
-        header_card,
+        c1_head,
         textvariable=top_badge_var,
         font=(FONT, 9, "bold"),
         bg="#EEF2F7",
         fg=TEXT_SUB,
-        padx=int(12 * min(dpi_scale, 1.2)),
-        pady=int(4 * min(dpi_scale, 1.2)),
+        padx=int(9 * min(dpi_scale, 1.2)),
+        pady=int(3 * min(dpi_scale, 1.1)),
     )
-    top_badge.pack(side=tk.RIGHT, anchor="center")
+    top_badge.pack(side=tk.RIGHT, padx=(0, int(6 * min(dpi_scale, 1.2))))
 
     stealth_var = tk.BooleanVar(value=False)
     topmost_var = tk.BooleanVar(value=False)
     top_opts = tk.Frame(
-        header_card,
+        c1_head,
         bg=BG_SUBTLE,
         highlightbackground=BORDER_LIGHT,
         highlightthickness=1,
-        padx=int(10 * min(dpi_scale, 1.2)),
-        pady=int(3 * min(dpi_scale, 1.1)),
+        padx=int(8 * min(dpi_scale, 1.2)),
+        pady=int(2 * min(dpi_scale, 1.1)),
     )
-    top_opts.pack(side=tk.RIGHT, padx=(0, int(12 * min(dpi_scale, 1.3))))
+    top_opts.pack(side=tk.RIGHT, padx=(0, int(6 * min(dpi_scale, 1.2))))
     stealth_chk = ModernCheckbox(
         top_opts,
         text="共享屏幕隐身",
@@ -428,9 +444,9 @@ def run_ui(
         accent=PRIMARY,
         font=(FONT, 9),
         dpi_scale=dpi_scale,
-        text_padx=6,
+        text_padx=5,
     )
-    stealth_chk.pack(side=tk.LEFT, padx=(0, int(12 * min(dpi_scale, 1.2))))
+    stealth_chk.pack(side=tk.LEFT, padx=(0, int(8 * min(dpi_scale, 1.2))))
     topmost_chk = ModernCheckbox(
         top_opts,
         text="窗口置顶",
@@ -440,36 +456,9 @@ def run_ui(
         accent=PRIMARY,
         font=(FONT, 9),
         dpi_scale=dpi_scale,
-        text_padx=6,
+        text_padx=5,
     )
     topmost_chk.pack(side=tk.LEFT)
-
-    # ================================================================
-    # 1. 模型与密钥（放在最上面）
-    # ================================================================
-    has_initial_key = bool(key_for_provider(cfg))
-    card1, _c1_stripe, _c1_shell = make_card(page, accent_color=INDIGO)
-
-    c1_head = tk.Frame(card1, bg=BG_CARD)
-    c1_head.pack(fill=tk.X)
-    tk.Label(c1_head, text="1. 模型与密钥", font=(FONT, 11, "bold"), bg=BG_CARD, fg=TEXT_MAIN).pack(side=tk.LEFT)
-    c1_summary_var = tk.StringVar(
-        value=f"当前生效：{cfg.provider_label}（已保存，一直沿用至主动更换）"
-        if has_initial_key
-        else "⚠ 首次使用请先添加 API Key 并联网测试"
-    )
-    c1_summary_lbl = tk.Label(
-        c1_head,
-        textvariable=c1_summary_var,
-        font=(FONT, 9, "bold" if not has_initial_key else "normal"),
-        bg=SUCCESS_BG if has_initial_key else WARN_BG,
-        fg=SUCCESS if has_initial_key else WARN,
-        padx=8,
-        pady=2,
-    )
-    c1_summary_lbl.pack(side=tk.LEFT, padx=(10, 0))
-    toggle_cfg_btn = ttk.Button(c1_head, text="收起" if not has_initial_key else "展开设置")
-    toggle_cfg_btn.pack(side=tk.RIGHT)
 
     settings_body = tk.Frame(card1, bg=BG_CARD)
     tk.Frame(settings_body, bg=BORDER_LIGHT, height=1).pack(fill=tk.X, pady=(8, 4))
@@ -699,13 +688,14 @@ def run_ui(
 
     tk.Frame(card2, bg=BORDER_LIGHT, height=1).pack(fill=tk.X, pady=(7, 7))
 
-    scene_row = tk.Frame(card2, bg=BG_CARD)
-    scene_row.pack(fill=tk.X)
-    tk.Label(scene_row, text="使用场景：", font=(FONT, 9, "bold"), bg=BG_CARD, fg=TEXT_SUB).pack(side=tk.LEFT)
+    # 合并行 A：使用场景 + 纪要模板（同一行节省垂直空间）
+    scene_tpl_row = tk.Frame(card2, bg=BG_CARD)
+    scene_tpl_row.pack(fill=tk.X)
+    tk.Label(scene_tpl_row, text="使用场景：", font=(FONT, 9, "bold"), bg=BG_CARD, fg=TEXT_SUB).pack(side=tk.LEFT)
     saved_scene = str(cfg.audio.get("scene") or ("offline" if cfg.audio.get("capture_mode") == "mic_only" else "online"))
     scene_var = tk.StringVar(value=saved_scene)
     rb_online = ModernRadio(
-        scene_row,
+        scene_tpl_row,
         text="线上会议（腾讯会议 / 浏览器等）",
         value="online",
         variable=scene_var,
@@ -714,11 +704,11 @@ def run_ui(
         accent=PRIMARY,
         font=(FONT, 9),
         dpi_scale=dpi_scale,
-        text_padx=6,
+        text_padx=5,
     )
-    rb_online.pack(side=tk.LEFT, padx=(8, 18))
+    rb_online.pack(side=tk.LEFT, padx=(4, 10))
     rb_offline = ModernRadio(
-        scene_row,
+        scene_tpl_row,
         text="线下多人围坐（3～5人共用电脑）",
         value="offline",
         variable=scene_var,
@@ -727,33 +717,18 @@ def run_ui(
         accent=PRIMARY,
         font=(FONT, 9),
         dpi_scale=dpi_scale,
-        text_padx=6,
+        text_padx=5,
     )
     rb_offline.pack(side=tk.LEFT)
 
-    # 纪要模板选择 + 当前独立文件夹标识（源自 Meetily / Hyprnote）
-    tpl_row = tk.Frame(card2, bg=BG_CARD)
-    tpl_row.pack(fill=tk.X, pady=(7, 0))
-    tk.Label(tpl_row, text="纪要模板：", font=(FONT, 9, "bold"), bg=BG_CARD, fg=TEXT_SUB).pack(side=tk.LEFT)
     tpl_labels = [lbl for _k, lbl in SUMMARY_TEMPLATE_CHOICES]
     tpl_label_to_key = {lbl: k for k, lbl in SUMMARY_TEMPLATE_CHOICES}
     tpl_key_to_label = {k: lbl for k, lbl in SUMMARY_TEMPLATE_CHOICES}
     init_tpl_key, init_tpl_lbl, _ = get_summary_template(str((cfg.context or {}).get("summary_template") or "general"))
     tpl_display_var = tk.StringVar(value=tpl_key_to_label.get(init_tpl_key, init_tpl_lbl))
-    tpl_combo = ttk.Combobox(tpl_row, textvariable=tpl_display_var, values=tpl_labels, state="readonly", width=24)
-    tpl_combo.pack(side=tk.LEFT, padx=(8, 12))
-
-    folder_badge_var = tk.StringVar(value="独立保存：每场会议自动新建独立文件夹")
-    folder_badge = tk.Label(
-        tpl_row,
-        textvariable=folder_badge_var,
-        font=(FONT, 9),
-        bg=BG_SUBTLE,
-        fg=TEXT_MUTED,
-        padx=8,
-        pady=3,
-    )
-    folder_badge.pack(side=tk.RIGHT)
+    tpl_combo = ttk.Combobox(scene_tpl_row, textvariable=tpl_display_var, values=tpl_labels, state="readonly", width=18)
+    tpl_combo.pack(side=tk.RIGHT)
+    tk.Label(scene_tpl_row, text="纪要模板：", font=(FONT, 9, "bold"), bg=BG_CARD, fg=TEXT_SUB).pack(side=tk.RIGHT, padx=(10, 4))
 
     def _on_tpl_selected(_e=None) -> None:
         t_key = tpl_label_to_key.get(tpl_display_var.get(), "general")
@@ -767,9 +742,12 @@ def run_ui(
 
     tpl_combo.bind("<<ComboboxSelected>>", _on_tpl_selected)
 
+    # 合并行 B：场景说明 + 当前独立文件夹标识（同一行）
+    route_folder_row = tk.Frame(card2, bg=BG_CARD)
+    route_folder_row.pack(fill=tk.X, pady=(6, 0))
     route_var = tk.StringVar(value="")
     route_bar = tk.Label(
-        card2,
+        route_folder_row,
         textvariable=route_var,
         font=(FONT, 9),
         bg=INFO_BG,
@@ -777,16 +755,30 @@ def run_ui(
         anchor="w",
         justify=tk.LEFT,
         padx=10,
-        pady=5,
-        wraplength=680,
+        pady=4,
+        wraplength=520,
     )
-    route_bar.pack(fill=tk.X, pady=(7, 0))
-    wrap_targets.append((route_bar, 96))
+    route_bar.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 8))
+    wrap_targets.append((route_bar, 320))
+
+    folder_badge_var = tk.StringVar(value="独立保存：每场会议自动新建独立文件夹")
+    folder_badge = tk.Label(
+        route_folder_row,
+        textvariable=folder_badge_var,
+        font=(FONT, 9),
+        bg=BG_SUBTLE,
+        fg=TEXT_MUTED,
+        padx=8,
+        pady=4,
+    )
+    folder_badge.pack(side=tk.RIGHT)
 
     btn_row = tk.Frame(card2, bg=BG_CARD)
     btn_row.pack(fill=tk.X, pady=(9, 0))
     start_btn = ttk.Button(btn_row, text="▶ 开始会议", style="Primary.TButton")
     start_btn.pack(side=tk.LEFT, fill=tk.X, expand=True)
+    stop_only_btn = ttk.Button(btn_row, text="■ 仅结束会议", state=tk.DISABLED)
+    stop_only_btn.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(8, 0))
     end_btn = ttk.Button(btn_row, text="■ 结束会议并总结", style="Danger.TButton")
     end_btn.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(8, 0))
     open_btn = ttk.Button(btn_row, text="打开总结文件夹")
@@ -831,12 +823,26 @@ def run_ui(
     hint_var.trace_add("write", _sync_hint_visibility)
 
     # ================================================================
-    # 3. 阿明禁言 / 语音唤醒
+    # 3. 阿明发言控制（精简 2 行：标题+状态+开关+主按钮 / 精炼说明；默认常开实时联网）
     # ================================================================
     card3, _c3_stripe, _c3_shell = make_card(page, accent_color=TEAL)
     c3_row = tk.Frame(card3, bg=BG_CARD)
     c3_row.pack(fill=tk.X)
     tk.Label(c3_row, text=f"3. {name}发言控制", font=(FONT, 11, "bold"), bg=BG_CARD, fg=TEXT_MAIN).pack(side=tk.LEFT)
+
+    wake_badge_var = tk.StringVar(value="● 静默记录中")
+    wake_badge = tk.Label(
+        c3_row,
+        textvariable=wake_badge_var,
+        font=(FONT, 9, "bold"),
+        bg=INFO_BG,
+        fg="#1D4ED8",
+        padx=9,
+        pady=3,
+    )
+    wake_badge.pack(side=tk.LEFT, padx=(10, 0))
+
+    tk.Frame(c3_row, bg=BORDER, width=1, height=16).pack(side=tk.LEFT, padx=(10, 10))
 
     hard_mute_var = tk.BooleanVar(value=bool(state.hard_muted))
     mute_chk = ModernCheckbox(
@@ -846,32 +852,34 @@ def run_ui(
         bg=BG_CARD,
         fg=DANGER,
         accent="#DC2626",
-        font=(FONT, 10, "bold"),
-        dpi_scale=dpi_scale,
-        text_padx=6,
-    )
-    mute_chk.pack(side=tk.LEFT, padx=(16, 14))
-
-    wake_badge_var = tk.StringVar(value=f"待唤醒旁听 · 喊「{name}{name}」唤醒回答")
-    wake_badge = tk.Label(
-        c3_row,
-        textvariable=wake_badge_var,
         font=(FONT, 9, "bold"),
-        bg=INFO_BG,
-        fg="#1D4ED8",
-        padx=10,
-        pady=4,
+        dpi_scale=dpi_scale,
+        text_padx=5,
     )
-    wake_badge.pack(side=tk.LEFT)
+    mute_chk.pack(side=tk.LEFT, padx=(0, 10))
 
-    nudge_btn = ttk.Button(c3_row, text="手动唤醒接话", style="Accent.TButton")
+    auto_mute_var = tk.BooleanVar(value=bool(getattr(state, "auto_mute_after_reply", True)))
+    auto_mute_chk = ModernCheckbox(
+        c3_row,
+        text="回答完自动静默",
+        variable=auto_mute_var,
+        bg=BG_CARD,
+        fg=TEXT_MAIN,
+        accent=PRIMARY,
+        font=(FONT, 9),
+        dpi_scale=dpi_scale,
+        text_padx=5,
+    )
+    auto_mute_chk.pack(side=tk.LEFT)
+
+    nudge_btn = ttk.Button(c3_row, text=f"让{name}发言 / 回答", style="Primary.TButton")
     nudge_btn.pack(side=tk.RIGHT)
 
     mute_hint_lbl = tk.Label(
         card3,
         text=(
-            f"· 勾选「{name}禁言」：{name}只听不说，喊唤醒词也不会开口。\n"
-            f"· 不勾选：平时静默旁听，喊「{name}{name}」唤醒回答；说完喊「{name}你暂停发言」恢复静默（快捷键 F9 切换禁言）。"
+            f"提示：默认常开实时联网并结合材料综合回答；平时静默记录不回复，点按钮或喊「{name}{name} / 请{name}回答」才开口；"
+            f"回答时喊「{name}暂停回答」马上静默；人类说话优先让路（F9 切换禁言）。"
         ),
         font=(FONT, 9),
         bg=BG_CARD,
@@ -1220,7 +1228,7 @@ def run_ui(
             return False
         key_status_var.set("已保存")
         key_status_lbl.configure(fg=SUCCESS)
-        c1_summary_var.set(f"当前生效：{cfg.provider_label}（已保存，一直沿用至主动更换）")
+        c1_summary_var.set(f"{cfg.provider_label} · 已保存")
         c1_summary_lbl.configure(bg=SUCCESS_BG, fg=SUCCESS)
         return True
 
@@ -1262,7 +1270,7 @@ def run_ui(
                 if _persist_settings():
                     key_status_var.set("✓ 可用")
                     key_status_lbl.configure(fg=SUCCESS)
-                    c1_summary_var.set(f"当前生效：{cfg.provider_label}（✓ 联网已通过，一直沿用）")
+                    c1_summary_var.set(f"{cfg.provider_label} · ✓ 可用")
                     c1_summary_lbl.configure(bg=SUCCESS_BG, fg=SUCCESS)
                     set_settings_msg(msg + " 已自动保存到本机，可以点「▶ 开始会议」。", SUCCESS)
             else:
@@ -1442,7 +1450,7 @@ def run_ui(
         except Exception:
             open_folder(path)
 
-    def on_end_click() -> None:
+    def _run_generate_summary() -> None:
         if busy["ending"]:
             return
         if controller.recorder is None:
@@ -1450,33 +1458,93 @@ def run_ui(
             return
         _on_tpl_selected()
         busy["ending"] = True
-        end_btn.configure(state=tk.DISABLED, text="正在结束并总结…")
+        stop_only_btn.configure(state=tk.DISABLED)
+        end_btn.configure(state=tk.DISABLED, text="正在生成 Word 总结…")
         _set_settings_locked(True)
         hint_lbl.configure(fg=PRIMARY)
-        hint_var.set("正在结束会议、区分说话人并按所选模板生成 Word 总结，请稍等…")
-
-        def work():
-            if state.meeting_status.value in ("running", "starting", "stopping"):
-                on_stop()
-            return on_summary()
+        hint_var.set("正在按所选模板与说话人真名生成带主题命名的 Word 总结，请稍等…")
 
         def done(res, err):
             busy["ending"] = False
-            end_btn.configure(text="■ 结束会议并总结")
             if err is not None:
                 hint_lbl.configure(fg=DANGER)
                 hint_var.set(f"生成总结失败：{err}")
                 return
             path = (res or {}).get("docx_path")
             folder_name = Path(path).parent.name if path else ""
-            msg = f"总结已保存至独立文件夹 sessions/{folder_name}/会后总结.docx" if folder_name else "总结已保存为 Word：会后总结.docx"
+            fname = Path(path).name if path else "会后总结.docx"
+            msg = f"总结已保存：sessions/{folder_name}/{fname}" if folder_name else f"总结已保存为 Word：{fname}"
             if (res or {}).get("summary_error"):
                 msg += "（总结正文没生成成功，发言记录已写入）"
             hint_lbl.configure(fg=SUCCESS)
             hint_var.set(msg)
             open_folder(path)
 
-        bg(work, done)
+        bg(on_summary, done)
+
+    def on_stop_only_click() -> None:
+        if busy["ending"]:
+            return
+        if controller.recorder is None or state.meeting_status.value not in ("running", "starting", "stopping"):
+            hint_lbl.configure(fg=TEXT_SUB)
+            hint_var.set("当前没有正在进行的会议。")
+            return
+        busy["ending"] = True
+        stop_only_btn.configure(state=tk.DISABLED, text="正在结束…")
+        end_btn.configure(state=tk.DISABLED)
+        hint_lbl.configure(fg=PRIMARY)
+        hint_var.set("正在结束会议并保存录音与文字记录（不生成 Word 总结）…")
+
+        def done(_res, err):
+            busy["ending"] = False
+            stop_only_btn.configure(text="■ 仅结束会议")
+            if err is not None:
+                hint_lbl.configure(fg=DANGER)
+                hint_var.set(f"结束会议出错：{err}")
+                return
+            hint_lbl.configure(fg=SUCCESS)
+            hint_var.set("会议已结束（未生成 Word 总结），录音与文字记录已保存。如需补总结可点击「生成本场 Word 总结」。")
+
+        bg(on_stop, done)
+
+    def on_end_click() -> None:
+        if busy["ending"]:
+            return
+        if controller.recorder is None:
+            hint_var.set("还没有开始会议。")
+            return
+        _on_tpl_selected()
+        # 先停麦停录并完成声纹分析，再立刻弹出「说话人一键改名」供确认，确认后再生成 Word 总结
+        if state.meeting_status.value in ("running", "starting", "stopping"):
+            busy["ending"] = True
+            stop_only_btn.configure(state=tk.DISABLED)
+            end_btn.configure(state=tk.DISABLED, text="正在结束并识别说话人…")
+            _set_settings_locked(True)
+            hint_lbl.configure(fg=PRIMARY)
+            hint_var.set("正在结束会议并识别说话人，完成后将弹出「说话人一键改名」窗口…")
+
+            def after_stop(_res, err):
+                busy["ending"] = False
+                if err is not None:
+                    hint_lbl.configure(fg=DANGER)
+                    hint_var.set(f"结束会议失败：{err}")
+                    return
+                rec_cur = controller.recorder
+                has_spks = bool(rec_cur is not None and rec_cur.speaker_preview_rows())
+                if has_spks:
+                    open_rename_speakers_dialog(for_summary=True, on_complete=_run_generate_summary)
+                else:
+                    _run_generate_summary()
+
+            bg(on_stop, after_stop)
+            return
+
+        rec_cur = controller.recorder
+        has_spks = bool(rec_cur is not None and rec_cur.speaker_preview_rows())
+        if has_spks:
+            open_rename_speakers_dialog(for_summary=True, on_complete=_run_generate_summary)
+        else:
+            _run_generate_summary()
 
     def on_ask_transcript(_e=None) -> None:
         if busy["asking"]:
@@ -1733,13 +1801,31 @@ def run_ui(
     def on_mute_toggle() -> None:
         state.set_hard_muted(bool(hard_mute_var.get()))
 
+    def on_auto_mute_toggle() -> None:
+        want = bool(auto_mute_var.get())
+        if hasattr(state, "set_auto_mute_after_reply"):
+            state.set_auto_mute_after_reply(want)
+        else:
+            state.auto_mute_after_reply = want
+        hint_lbl.configure(fg=TEXT_SUB)
+        hint_var.set(
+            "已开启：回答完当前问题后自动恢复静默记录（不点名不开口）。"
+            if want
+            else f"已关闭自动静默：{name}会保持允许发言直到您手动停止或说暂停口令。"
+        )
+
     def on_nudge_click() -> None:
+        if state.allow_speak:
+            state.pause_assistant(f"已手动停止{name}发言，恢复静默记录")
+            hint_lbl.configure(fg=TEXT_SUB)
+            hint_var.set(f"已停止{name}发言，现在只静默记录不同参会人的声音。")
+            return
         if state.hard_muted:
             hard_mute_var.set(False)
             state.set_hard_muted(False)
-        state.wake_assistant(f"手动唤醒，{name}正在接话…")
+        state.wake_assistant(f"已允许{name}发言，正在结合材料与联网结果依次作答…", source="manual")
         hint_lbl.configure(fg=PRIMARY)
-        hint_var.set(f"已手动唤醒{name}，正在准备回答…")
+        hint_var.set(f"已允许{name}发言，等待人类说完后按顺序作答…")
 
     def _refresh_context_btn_label() -> None:
         ctx = dict(getattr(cfg, "context", None) or {})
@@ -1766,66 +1852,460 @@ def run_ui(
     def on_open_context_dialog() -> None:
         dlg = tk.Toplevel(root)
         dlg.title("会前背景资料与专有名词词表")
-        dlg.geometry("560x480")
+        cur_scr_w = dlg.winfo_screenwidth() or 1280
+        cur_scr_h = dlg.winfo_screenheight() or 800
+        dlg_w = min(cur_scr_w - 60, max(1160, int(cur_scr_w * 0.88)))
+        dlg_h = min(cur_scr_h - 80, max(840, int(cur_scr_h * 0.88)))
+        min_w = min(dlg_w, 900)
+        min_h = min(dlg_h, 660)
+        # 居中于屏幕（不设 transient，保留 Windows 原生最大化/最小化按钮）
+        pos_x = max(16, (cur_scr_w - dlg_w) // 2)
+        pos_y = max(16, (cur_scr_h - dlg_h) // 2)
+        dlg.geometry(f"{dlg_w}x{dlg_h}+{pos_x}+{pos_y}")
+        dlg.minsize(min_w, min_h)
+        dlg.resizable(True, True)
         dlg.configure(bg=BG_CARD)
-        dlg.transient(root)
+        dlg.lift()
+        try:
+            dlg.focus_force()
+        except Exception:
+            pass
         dlg.grab_set()
         if topmost_var.get():
             dlg.attributes("-topmost", True)
 
-        body = tk.Frame(dlg, bg=BG_CARD, padx=16, pady=12)
+        body = tk.Frame(dlg, bg=BG_CARD, padx=18, pady=14)
         body.pack(fill=tk.BOTH, expand=True)
         ctx = dict(getattr(cfg, "context", None) or {})
+        parsing = {"active": False}
+        imported_files: list[dict[str, Any]] = [
+            dict(it) for it in (ctx.get("files") or []) if isinstance(it, dict) and str(it.get("name") or "").strip()
+        ]
+        dlg_wrap_targets: list[tuple[tk.Label, int]] = []
 
         tk.Label(body, text="会议主题：", font=(FONT, 9, "bold"), bg=BG_CARD, fg=TEXT_MAIN).pack(anchor="w")
         topic_var = tk.StringVar(value=str(ctx.get("topic") or ""))
         ttk.Entry(body, textvariable=topic_var).pack(fill=tk.X, pady=(2, 8))
 
-        tk.Label(body, text="专有名词 / 术语（逗号或换行分隔，减少识别错词）：", font=(FONT, 9, "bold"), bg=BG_CARD, fg=TEXT_MAIN).pack(anchor="w")
+        tk.Label(
+            body,
+            text="专有名词 / 术语（逗号或换行分隔，导入文档时大模型会自动补充建议术语）：",
+            font=(FONT, 9, "bold"),
+            bg=BG_CARD,
+            fg=TEXT_MAIN,
+        ).pack(anchor="w")
         glossary_var = tk.StringVar(value=str(ctx.get("glossary") or ""))
         ttk.Entry(body, textvariable=glossary_var).pack(fill=tk.X, pady=(2, 8))
 
         bg_head = tk.Frame(body, bg=BG_CARD)
         bg_head.pack(fill=tk.X)
-        tk.Label(bg_head, text="会前背景资料（粘贴或导入 Word / TXT / MD）：", font=(FONT, 9, "bold"), bg=BG_CARD, fg=TEXT_MAIN).pack(side=tk.LEFT)
-        import_btn = ttk.Button(bg_head, text="导入文件…")
+        tk.Label(
+            bg_head,
+            text="会前背景资料（粘贴或导入多格式文件，由大模型解析）：",
+            font=(FONT, 9, "bold"),
+            bg=BG_CARD,
+            fg=TEXT_MAIN,
+        ).pack(side=tk.LEFT)
+        import_btn = ttk.Button(bg_head, text="导入文件（大模型解析）…", style="Accent.TButton")
         import_btn.pack(side=tk.RIGHT)
 
-        bg_txt = tk.Text(body, width=20, height=11, wrap=tk.WORD, font=(FONT, 9), relief=tk.SOLID, borderwidth=1, bg=BG_SUBTLE)
-        bg_txt.pack(fill=tk.BOTH, expand=True, pady=(4, 10))
+        support_lbl = tk.Label(
+            body,
+            text="支持：PPT(.pptx) / Excel(.xlsx含公式, .csv) / Word(.docx含图片扫描) / PDF(.pdf含图片扫描) / TXT / MD / 图片(.png/.jpg/.webp/.bmp)",
+            font=(FONT, 9),
+            bg=BG_CARD,
+            fg=TEXT_MUTED,
+            anchor="w",
+            justify=tk.LEFT,
+            wraplength=max(400, dlg_w - 48),
+        )
+        support_lbl.pack(fill=tk.X, pady=(4, 3))
+        dlg_wrap_targets.append((support_lbl, 44))
+
+        legacy_lbl = tk.Label(
+            body,
+            text="旧格式声明：.doc / .ppt / .xls 请先在 Office 或 WPS 中「另存为」.docx / .pptx / .xlsx 后再导入，以保证公式原文与内嵌图片完整解析。",
+            font=(FONT, 9),
+            bg=WARN_BG,
+            fg=WARN,
+            anchor="w",
+            justify=tk.LEFT,
+            padx=10,
+            pady=6,
+            wraplength=max(400, dlg_w - 64),
+        )
+        legacy_lbl.pack(fill=tk.X, pady=(2, 8))
+        dlg_wrap_targets.append((legacy_lbl, 64))
+
+        # 已导入文件列表区域（右侧一键「删除」，自动删掉文本框对应解析块）
+        files_box = tk.Frame(body, bg=BG_SUBTLE, highlightbackground=BORDER, highlightthickness=1, padx=8, pady=6)
+        files_head = tk.Frame(files_box, bg=BG_SUBTLE)
+        files_head.pack(fill=tk.X)
+        files_title_var = tk.StringVar(value="已导入文件（点击右侧「删除」可连同文本框中对应的解析内容一并移除）：")
+        files_title_lbl = tk.Label(
+            files_head,
+            textvariable=files_title_var,
+            font=(FONT, 9, "bold"),
+            bg=BG_SUBTLE,
+            fg=TEXT_SUB,
+            anchor="w",
+            justify=tk.LEFT,
+        )
+        files_title_lbl.pack(fill=tk.X)
+        dlg_wrap_targets.append((files_title_lbl, 64))
+
+        files_canvas_wrap = tk.Frame(files_box, bg=BG_SUBTLE)
+        files_canvas_wrap.pack(fill=tk.X, pady=(4, 0))
+        files_canvas = tk.Canvas(files_canvas_wrap, bg=BG_SUBTLE, highlightthickness=0, height=76)
+        files_vscroll = ttk.Scrollbar(files_canvas_wrap, orient=tk.VERTICAL, command=files_canvas.yview)
+        files_list_frame = tk.Frame(files_canvas, bg=BG_SUBTLE)
+        files_canvas_win = files_canvas.create_window((0, 0), window=files_list_frame, anchor="nw")
+        files_canvas.configure(yscrollcommand=files_vscroll.set)
+        files_canvas.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        files_vscroll.pack(side=tk.RIGHT, fill=tk.Y)
+
+        def _sync_files_canvas(_e=None) -> None:
+            cw = max(120, files_canvas.winfo_width())
+            files_canvas.itemconfigure(files_canvas_win, width=cw)
+            req_h = files_list_frame.winfo_reqheight()
+            files_canvas.configure(scrollregion=(0, 0, cw, max(req_h, 1)))
+            target_h = min(max(req_h, 30), 108)
+            if int(files_canvas.cget("height")) != target_h:
+                files_canvas.configure(height=target_h)
+
+        files_list_frame.bind("<Configure>", _sync_files_canvas)
+        files_canvas.bind("<Configure>", _sync_files_canvas)
+
+        text_wrap = tk.Frame(body, bg=BG_CARD)
+        text_wrap.pack(fill=tk.BOTH, expand=True)
+        bg_scroll = ttk.Scrollbar(text_wrap, orient=tk.VERTICAL)
+        bg_txt = tk.Text(
+            text_wrap,
+            width=20,
+            height=20,
+            wrap=tk.WORD,
+            font=(FONT, 10),
+            relief=tk.SOLID,
+            borderwidth=1,
+            bg=BG_SUBTLE,
+            yscrollcommand=bg_scroll.set,
+        )
+        bg_scroll.configure(command=bg_txt.yview)
+        bg_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        bg_txt.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         bg_txt.insert("1.0", str(ctx.get("background") or ""))
 
+        count_var = tk.StringVar(value="")
+        count_lbl = tk.Label(
+            body,
+            textvariable=count_var,
+            font=(FONT, 9),
+            bg=BG_CARD,
+            fg=SUCCESS,
+            anchor="w",
+            justify=tk.LEFT,
+            wraplength=max(400, dlg_w - 48),
+        )
+        count_lbl.pack(fill=tk.X, pady=(6, 2))
+        dlg_wrap_targets.append((count_lbl, 44))
+
+        parse_status_var = tk.StringVar(value="")
+        parse_status_lbl = tk.Label(
+            body,
+            textvariable=parse_status_var,
+            font=(FONT, 9),
+            bg=BG_CARD,
+            fg=PRIMARY,
+            anchor="w",
+            justify=tk.LEFT,
+            wraplength=max(400, dlg_w - 48),
+        )
+        parse_status_lbl.pack(fill=tk.X, pady=(0, 8))
+        dlg_wrap_targets.append((parse_status_lbl, 44))
+
+        _last_dlg_w = {"v": 0}
+
+        def _sync_dlg_wrap(_e=None) -> None:
+            bw = body.winfo_width()
+            if bw <= 100 or bw == _last_dlg_w["v"]:
+                return
+            _last_dlg_w["v"] = bw
+            for lbl, pad in dlg_wrap_targets:
+                try:
+                    lbl.configure(wraplength=max(260, bw - pad))
+                except Exception:
+                    pass
+
+        body.bind("<Configure>", _sync_dlg_wrap)
+        dlg.after_idle(_sync_dlg_wrap)
+
+        def _update_char_count(_e=None) -> int:
+            cur_text = bg_txt.get("1.0", "end-1c").strip()
+            n = len(cur_text)
+            if n <= CONTEXT_REALTIME_OPTIMAL_CHARS:
+                count_var.set(f"当前 {n} / {CONTEXT_MAX_CHARS} 字（最佳理解区间，会中与会后均完整注入）")
+                count_lbl.configure(fg=SUCCESS, font=(FONT, 9))
+            elif n <= CONTEXT_MAX_CHARS:
+                count_var.set(f"当前 {n} / {CONTEXT_MAX_CHARS} 字（会后总结完整参考，会中实时语音优先参考前 {CONTEXT_REALTIME_OPTIMAL_CHARS} 字）")
+                count_lbl.configure(fg=WARN, font=(FONT, 9))
+            else:
+                over = n - CONTEXT_MAX_CHARS
+                count_var.set(f"⚠ 当前 {n} / {CONTEXT_MAX_CHARS} 字（已超出 {over} 字，请删减过多的材料或移除上方多余文件以保证大模型理解质量！）")
+                count_lbl.configure(fg=DANGER, font=(FONT, 9, "bold"))
+            return n
+
+        def _remove_imported_file(idx: int) -> None:
+            if parsing["active"] or not (0 <= idx < len(imported_files)):
+                return
+            item = imported_files.pop(idx)
+            fname = str(item.get("name") or "")
+            fallback_txt = str(item.get("text") or "")
+            cur_bg = bg_txt.get("1.0", "end-1c")
+            updated_bg = remove_file_from_background(cur_bg, fname, fallback_txt)
+            bg_txt.delete("1.0", tk.END)
+            if updated_bg:
+                bg_txt.insert("1.0", updated_bg)
+            _render_files_list()
+            _update_char_count()
+            parse_status_lbl.configure(fg=SUCCESS)
+            parse_status_var.set(f"已删除「{fname}」及其对应的解析内容。")
+
+        def _render_files_list() -> None:
+            for ch in list(files_list_frame.winfo_children()):
+                ch.destroy()
+            if not imported_files:
+                if files_box.winfo_ismapped():
+                    files_box.pack_forget()
+                return
+            if not files_box.winfo_ismapped():
+                files_box.pack(fill=tk.X, pady=(0, 8), before=text_wrap)
+            files_title_var.set(f"已导入文件（共 {len(imported_files)} 个，点击右侧「删除」自动删除文本框中对应解析内容）：")
+            for idx, item in enumerate(imported_files):
+                row = tk.Frame(files_list_frame, bg=BG_CARD, highlightbackground=BORDER_LIGHT, highlightthickness=1, padx=8, pady=3)
+                row.pack(fill=tk.X, pady=(0, 3))
+                fname = str(item.get("name") or "未命名文件")
+                fchars = int(item.get("chars") or len(str(item.get("text") or "")))
+                fmeta = str(item.get("meta") or "").strip()
+                desc = f"📄 {fname}（{fchars} 字" + (f" · {fmeta}" if fmeta else "") + "）"
+                tk.Label(
+                    row,
+                    text=desc,
+                    font=(FONT, 9),
+                    bg=BG_CARD,
+                    fg=TEXT_MAIN,
+                    anchor="w",
+                    justify=tk.LEFT,
+                ).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 8))
+                ttk.Button(
+                    row,
+                    text="删除",
+                    style="Danger.TButton",
+                    command=lambda i=idx: _remove_imported_file(i),
+                ).pack(side=tk.RIGHT)
+            _sync_files_canvas()
+
+        def _merge_glossary(existing: str, suggested: str) -> str:
+            if not suggested.strip():
+                return existing
+            parts = [p.strip() for p in existing.replace("，", ",").replace("\n", ",").split(",") if p.strip()]
+            seen = {p.lower() for p in parts}
+            for item in suggested.replace("，", ",").replace("\n", ",").split(","):
+                s = item.strip()
+                if s and s.lower() not in seen:
+                    parts.append(s)
+                    seen.add(s.lower())
+            return ", ".join(parts)
+
+        bg_txt.bind("<KeyRelease>", _update_char_count)
+        _render_files_list()
+        _update_char_count()
+
+        btn_bar = tk.Frame(body, bg=BG_CARD)
+        btn_bar.pack(fill=tk.X, pady=(2, 0))
+        save_btn = ttk.Button(btn_bar, text="保存", style="Primary.TButton")
+        save_btn.pack(side=tk.RIGHT)
+        clear_btn = ttk.Button(btn_bar, text="清空")
+        clear_btn.pack(side=tk.LEFT)
+        is_zoomed = {"v": False}
+        max_btn = ttk.Button(btn_bar, text="最大化")
+        max_btn.pack(side=tk.LEFT, padx=(8, 0))
+
+        def _toggle_maximize() -> None:
+            try:
+                if not is_zoomed["v"]:
+                    dlg.state("zoomed")
+                    is_zoomed["v"] = True
+                    max_btn.configure(text="还原窗口")
+                else:
+                    dlg.state("normal")
+                    is_zoomed["v"] = False
+                    max_btn.configure(text="最大化")
+            except Exception:
+                pass
+
+        max_btn.configure(command=_toggle_maximize)
+        cancel_btn = ttk.Button(btn_bar, text="取消", command=dlg.destroy)
+        cancel_btn.pack(side=tk.RIGHT, padx=(0, 8))
+
         def do_import() -> None:
+            if parsing["active"]:
+                return
             fp = filedialog.askopenfilename(
                 parent=dlg,
-                title="选择会前背景资料",
-                filetypes=[("文档与文本", "*.docx *.txt *.md"), ("全部文件", "*.*")],
+                title="选择会前背景资料（由大模型解析）",
+                filetypes=[
+                    (
+                        "全部支持资料",
+                        "*.pptx *.xlsx *.csv *.docx *.pdf *.txt *.md *.png *.jpg *.jpeg *.webp *.bmp *.ppt *.xls *.doc",
+                    ),
+                    ("演示文稿 PPT", "*.pptx *.ppt"),
+                    ("表格 Excel / CSV", "*.xlsx *.csv *.xls"),
+                    ("Word 文档", "*.docx *.doc"),
+                    ("PDF 文档", "*.pdf"),
+                    ("文本 / Markdown", "*.txt *.md"),
+                    ("图片文件", "*.png *.jpg *.jpeg *.webp *.bmp"),
+                    ("全部文件", "*.*"),
+                ],
             )
             if not fp:
                 return
-            try:
-                content = read_context_file(fp, max_chars=4000)
-                bg_txt.delete("1.0", tk.END)
-                bg_txt.insert("1.0", content)
-            except Exception as exc:
-                messagebox.showerror("导入失败", str(exc), parent=dlg)
+            existing_bg = bg_txt.get("1.0", "end-1c").strip()
+            append_mode = False
+            if existing_bg:
+                choice = messagebox.askyesnocancel(
+                    "导入方式",
+                    "背景资料框中已有内容：\n\n• 点「是」：追加为新文件（可在上方按文件单独删除）\n• 点「否」：替换全部现有内容\n• 点「取消」：中止导入",
+                    parent=dlg,
+                )
+                if choice is None:
+                    return
+                append_mode = bool(choice)
+
+            fname = Path(fp).name
+            parsing["active"] = True
+            import_btn.configure(state=tk.DISABLED, text="解析中…")
+            save_btn.configure(state=tk.DISABLED)
+            clear_btn.configure(state=tk.DISABLED)
+            parse_status_lbl.configure(fg=PRIMARY)
+            parse_status_var.set(f"正在读取并调用大模型解析「{fname}」（含公式/图片扫描可能需要几秒到半分钟），请稍候…")
+
+            def worker() -> None:
+                res = None
+                err: Exception | None = None
+                try:
+                    res = parse_context_file(fp, cfg=cfg, use_llm=True, max_chars=CONTEXT_MAX_CHARS)
+                except Exception as exc:
+                    err = exc
+
+                def finish() -> None:
+                    if not dlg.winfo_exists():
+                        return
+                    parsing["active"] = False
+                    import_btn.configure(state=tk.NORMAL, text="导入文件（大模型解析）…")
+                    save_btn.configure(state=tk.NORMAL)
+                    clear_btn.configure(state=tk.NORMAL)
+                    if err is not None:
+                        parse_status_lbl.configure(fg=DANGER)
+                        parse_status_var.set(f"导入失败：{fname}")
+                        title = "旧格式需另存为新版" if isinstance(err, LegacyOfficeFormatError) else "导入失败"
+                        messagebox.showwarning(title, str(err), parent=dlg)
+                        return
+                    assert res is not None
+                    meta_bits = []
+                    if res.llm_used and res.llm_provider:
+                        meta_bits.append(res.llm_provider)
+                    if res.formulas_found:
+                        meta_bits.append(f"公式 {res.formulas_found}")
+                    if res.images_found:
+                        meta_bits.append(f"图片 {res.images_parsed}/{res.images_found}")
+                    entry_rec = {
+                        "name": fname,
+                        "format": res.source_format,
+                        "chars": len(res.text),
+                        "meta": " / ".join(meta_bits),
+                        "text": res.text,
+                    }
+                    if append_mode and existing_bg:
+                        new_text = append_file_to_background(existing_bg, fname, res.text)
+                        imported_files[:] = [it for it in imported_files if str(it.get("name") or "") != fname]
+                        imported_files.append(entry_rec)
+                    else:
+                        new_text = format_file_block(fname, res.text)
+                        imported_files.clear()
+                        imported_files.append(entry_rec)
+
+                    bg_txt.delete("1.0", tk.END)
+                    bg_txt.insert("1.0", new_text)
+                    if res.suggested_glossary:
+                        glossary_var.set(_merge_glossary(glossary_var.get().strip(), res.suggested_glossary))
+                    _render_files_list()
+                    total_n = _update_char_count()
+
+                    info_bits = [f"解析完成（{res.source_format}）"]
+                    if res.llm_used and res.llm_provider:
+                        info_bits.append(f"大模型：{res.llm_provider}")
+                    if res.formulas_found:
+                        info_bits.append(f"解析公式 {res.formulas_found} 个")
+                    if res.images_found:
+                        info_bits.append(f"扫描图片 {res.images_parsed}/{res.images_found} 张")
+                    if res.suggested_glossary:
+                        info_bits.append("已自动补充建议术语")
+                    status_line = " · ".join(info_bits)
+                    if res.warnings:
+                        status_line += "\n提醒：" + "；".join(res.warnings)
+                    parse_status_lbl.configure(fg=WARN if res.warnings else SUCCESS)
+                    parse_status_var.set(status_line)
+
+                    if total_n > CONTEXT_MAX_CHARS:
+                        messagebox.showwarning(
+                            "背景资料超出字符上限",
+                            f"当前背景资料共 {total_n} 字，已超出建议上限 {CONTEXT_MAX_CHARS} 字（超出 {total_n - CONTEXT_MAX_CHARS} 字）。\n\n"
+                            "材料过长会稀释核心重点并影响大模型理解质量与实时语音响应速度。\n"
+                            "请在上方「已导入文件」中点击不需要的文件右侧「删除」，或在文本框中删减材料后再点击「保存」。",
+                            parent=dlg,
+                        )
+
+                try:
+                    dlg.after(0, finish)
+                except Exception:
+                    pass
+
+            threading.Thread(target=worker, name="context-parse", daemon=True).start()
 
         import_btn.configure(command=do_import)
-
-        btn_bar = tk.Frame(body, bg=BG_CARD)
-        btn_bar.pack(fill=tk.X)
 
         def do_clear() -> None:
             topic_var.set("")
             glossary_var.set("")
+            imported_files.clear()
             bg_txt.delete("1.0", tk.END)
+            parse_status_var.set("")
+            _render_files_list()
+            _update_char_count()
 
         def do_save_ctx() -> None:
+            if parsing["active"]:
+                return
+            bg_val = bg_txt.get("1.0", "end-1c").strip()
+            if len(bg_val) > CONTEXT_MAX_CHARS:
+                over = len(bg_val) - CONTEXT_MAX_CHARS
+                ok_trunc = messagebox.askyesno(
+                    "背景资料超出上限（建议先删减）",
+                    f"当前背景资料共 {len(bg_val)} 字，超出 {CONTEXT_MAX_CHARS} 字上限 {over} 字。\n\n"
+                    "过长的背景材料会影响大模型对核心重点的理解质量。建议点「否」返回，在「已导入文件」列表中直接删除多余文件。\n\n"
+                    f"是否仍要强制截取前 {CONTEXT_MAX_CHARS} 字并保存？",
+                    default="no",
+                    parent=dlg,
+                )
+                if not ok_trunc:
+                    return
+                bg_val = bg_val[:CONTEXT_MAX_CHARS]
             merged_ctx = dict(getattr(cfg, "context", None) or {})
             updates = {
                 "topic": topic_var.get().strip(),
                 "glossary": glossary_var.get().strip(),
-                "background": bg_txt.get("1.0", "end-1c").strip(),
+                "background": bg_val,
+                "files": [dict(it) for it in imported_files],
             }
             merged_ctx.update(updates)
             try:
@@ -1839,9 +2319,8 @@ def run_ui(
             hint_var.set("已保存会议背景与专有名词词表（阿明发言与会后总结将自动参考）。")
             dlg.destroy()
 
-        ttk.Button(btn_bar, text="保存", style="Primary.TButton", command=do_save_ctx).pack(side=tk.RIGHT)
-        ttk.Button(btn_bar, text="清空", command=do_clear).pack(side=tk.LEFT)
-        ttk.Button(btn_bar, text="取消", command=dlg.destroy).pack(side=tk.RIGHT, padx=(0, 8))
+        clear_btn.configure(command=do_clear)
+        save_btn.configure(command=do_save_ctx)
 
     def on_add_bookmark() -> None:
         if controller.recorder is None:
@@ -1856,58 +2335,225 @@ def run_ui(
         hint_lbl.configure(fg=WARN)
         hint_var.set(f"已标记重点：★ {bm.note}（会后总结与 Word 将重点突出）")
 
-    def on_rename_speakers() -> None:
+    def open_rename_speakers_dialog(
+        *,
+        for_summary: bool = False,
+        on_complete: Callable[[], None] | None = None,
+    ) -> None:
         rec = controller.recorder
-        labels = rec.known_speaker_labels() if rec is not None else []
-        if not labels:
-            hint_lbl.configure(fg=WARN)
-            hint_var.set("当前还没有可改名的说话人记录（开会发言后即可把「说话人1」改为真名）。")
+        preview_rows = rec.speaker_preview_rows() if rec is not None else []
+        if not preview_rows:
+            if for_summary and on_complete is not None:
+                on_complete()
+            else:
+                hint_lbl.configure(fg=WARN)
+                hint_var.set("当前还没有可改名的说话人记录（开会发言后即可把「说话人1」改为真名）。")
             return
+
         dlg = tk.Toplevel(root)
-        dlg.title("说话人一键改名")
-        dlg.geometry("400x320")
+        dlg.title("生成总结前 · 确认说话人名称" if for_summary else "说话人一键改名")
+        cur_scr_w = dlg.winfo_screenwidth() or 1280
+        cur_scr_h = dlg.winfo_screenheight() or 800
+        row_cnt = max(3, min(len(preview_rows), 8))
+        dlg_w = min(cur_scr_w - 60, max(780, int(800 * min(dpi_scale, 1.5))))
+        dlg_h = min(cur_scr_h - 80, max(560, int((250 + row_cnt * 78) * min(dpi_scale, 1.4))))
+        pos_x = max(20, (cur_scr_w - dlg_w) // 2)
+        pos_y = max(20, (cur_scr_h - dlg_h) // 2)
+        dlg.geometry(f"{dlg_w}x{dlg_h}+{pos_x}+{pos_y}")
+        dlg.minsize(min(dlg_w, 640), min(dlg_h, 460))
+        dlg.resizable(True, True)
         dlg.configure(bg=BG_CARD)
         dlg.transient(root)
         dlg.grab_set()
         if topmost_var.get():
             dlg.attributes("-topmost", True)
 
-        body = tk.Frame(dlg, bg=BG_CARD, padx=16, pady=12)
+        body = tk.Frame(dlg, bg=BG_CARD, padx=22, pady=16)
         body.pack(fill=tk.BOTH, expand=True)
-        tk.Label(
+        head_text = (
+            "生成 Word 总结前请核对或填入真实姓名：直接按回车或点「跳过，直接生成」立即生成；修改名字后请点「确定并生成」："
+            if for_summary
+            else "填入真实姓名后，本场全部历史与后续新发言及 Word 总结均会自动沿用（按回车确认）："
+        )
+        tip_lbl = tk.Label(
             body,
-            text="填入真实姓名后，本场全部历史与后续发言及 Word 总结会同步更新：",
-            font=(FONT, 9),
+            text=head_text,
+            font=(FONT, 10),
             bg=BG_CARD,
             fg=TEXT_SUB,
-            wraplength=360,
+            wraplength=max(360, dlg_w - 60),
             justify=tk.LEFT,
-        ).pack(anchor="w", pady=(0, 8))
+            anchor="w",
+        )
+        tip_lbl.pack(fill=tk.X, pady=(0, 10))
+
+        # 先 pack 底部按钮栏与同名提示，再 pack 中间可滚动列表，确保按钮永不被挤出窗口！
+        bar = tk.Frame(body, bg=BG_CARD)
+        bar.pack(side=tk.BOTTOM, fill=tk.X, pady=(12, 0))
+
+        dup_tip_var = tk.StringVar(value="")
+        dup_tip_lbl = tk.Label(
+            body,
+            textvariable=dup_tip_var,
+            font=(FONT, 9),
+            bg=BG_CARD,
+            fg=PRIMARY_DARK,
+            anchor="w",
+            justify=tk.LEFT,
+            wraplength=max(360, dlg_w - 60),
+        )
+        dup_tip_lbl.pack(side=tk.BOTTOM, fill=tk.X, pady=(8, 0))
+
+        list_wrap = tk.Frame(body, bg=BG_SUBTLE, highlightbackground=BORDER, highlightthickness=1)
+        list_wrap.pack(fill=tk.BOTH, expand=True)
+        list_canvas = tk.Canvas(list_wrap, bg=BG_SUBTLE, highlightthickness=0, borderwidth=0)
+        list_scroll = ttk.Scrollbar(list_wrap, orient=tk.VERTICAL, command=list_canvas.yview)
+        list_inner = tk.Frame(list_canvas, bg=BG_SUBTLE, padx=14, pady=10)
+        list_win = list_canvas.create_window((0, 0), window=list_inner, anchor="nw")
+        list_canvas.configure(yscrollcommand=list_scroll.set)
+        list_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        list_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+        sample_wrap_labels: list[tk.Label] = []
+
+        def _sync_rename_layout(_e=None) -> None:
+            cw = max(180, list_canvas.winfo_width())
+            list_canvas.itemconfigure(list_win, width=cw)
+            req_h = list_inner.winfo_reqheight()
+            list_canvas.configure(scrollregion=(0, 0, cw, max(req_h, 1)))
+            bw = body.winfo_width()
+            if bw > 120:
+                tip_lbl.configure(wraplength=max(280, bw - 20))
+                dup_tip_lbl.configure(wraplength=max(280, bw - 20))
+            for slbl in sample_wrap_labels:
+                try:
+                    slbl.configure(wraplength=max(260, cw - 52))
+                except Exception:
+                    pass
+
+        def _on_rename_wheel(event) -> str:
+            if list_inner.winfo_reqheight() <= list_canvas.winfo_height():
+                return "break"
+            delta = int(-1 * (event.delta / 120)) if getattr(event, "delta", 0) else 0
+            if delta:
+                list_canvas.yview_scroll(delta, "units")
+            return "break"
+
+        list_canvas.bind("<MouseWheel>", _on_rename_wheel)
+        list_inner.bind("<MouseWheel>", _on_rename_wheel)
+        list_inner.bind("<Configure>", _sync_rename_layout)
+        list_canvas.bind("<Configure>", _sync_rename_layout)
+        body.bind("<Configure>", _sync_rename_layout)
 
         vars_map: list[tuple[str, tk.StringVar]] = []
-        for lb in labels[:8]:
-            row = tk.Frame(body, bg=BG_CARD)
-            row.pack(fill=tk.X, pady=3)
-            tk.Label(row, text=f"{lb} →", font=(FONT, 10, "bold"), bg=BG_CARD, fg=TEXT_MAIN, width=12, anchor="w").pack(side=tk.LEFT)
-            v = tk.StringVar(value=lb)
-            ttk.Entry(row, textvariable=v).pack(side=tk.LEFT, fill=tk.X, expand=True)
-            vars_map.append((lb, v))
+        first_entry: ttk.Entry | None = None
+        for r in preview_rows:
+            raw = str(r["raw"])
+            entered = str(r["entered"])
+            cnt = int(r["count"])
+            samples = list(r.get("samples") or [])
+            card_row = tk.Frame(
+                list_inner,
+                bg=BG_CARD,
+                highlightbackground=BORDER_LIGHT,
+                highlightthickness=1,
+                padx=12,
+                pady=8,
+            )
+            card_row.pack(fill=tk.X, pady=(0, 8))
+            card_row.bind("<MouseWheel>", _on_rename_wheel)
+            top_line = tk.Frame(card_row, bg=BG_CARD)
+            top_line.pack(fill=tk.X)
+            top_line.bind("<MouseWheel>", _on_rename_wheel)
+            name_lbl = tk.Label(
+                top_line,
+                text=f"{raw}（{cnt}条）→",
+                font=(FONT, 10, "bold"),
+                bg=BG_CARD,
+                fg=TEXT_MAIN,
+                width=16,
+                anchor="w",
+            )
+            name_lbl.pack(side=tk.LEFT)
+            name_lbl.bind("<MouseWheel>", _on_rename_wheel)
+            v = tk.StringVar(value=entered)
+            ent = ttk.Entry(top_line, textvariable=v, font=(FONT, 10))
+            ent.pack(side=tk.LEFT, fill=tk.X, expand=True)
+            ent.bind("<MouseWheel>", _on_rename_wheel)
+            if first_entry is None:
+                first_entry = ent
+            if samples:
+                sample_txt = "原话参考：" + "  /  ".join(f"“{s}”" for s in samples)
+                s_lbl = tk.Label(
+                    card_row,
+                    text=sample_txt,
+                    font=(FONT, 9),
+                    bg=BG_CARD,
+                    fg=TEXT_MUTED,
+                    anchor="w",
+                    justify=tk.LEFT,
+                    wraplength=max(360, dlg_w - 130),
+                )
+                s_lbl.pack(fill=tk.X, pady=(4, 0))
+                s_lbl.bind("<MouseWheel>", _on_rename_wheel)
+                sample_wrap_labels.append(s_lbl)
+            vars_map.append((raw, v))
 
-        def do_apply() -> None:
-            total = 0
-            for old_lb, v in vars_map:
-                new_lb = v.get().strip()
-                if new_lb and new_lb != old_lb:
-                    total += rec.rename_speaker(old_lb, new_lb)
+        def _update_dup_hint(*_a) -> None:
+            counts: dict[str, int] = {}
+            for raw, v in vars_map:
+                nm = v.get().strip() or raw
+                counts[nm] = counts.get(nm, 0) + 1
+            dups = [(nm, c) for nm, c in counts.items() if c > 1]
+            if dups:
+                parts = [f"「{nm}」→ {', '.join(f'{nm}{i+1}' for i in range(c))}" for nm, c in dups]
+                dup_tip_var.set("💡 检测到同名改写（同人多段声纹），将自动编号保留溯源：" + "；".join(parts))
+            else:
+                dup_tip_var.set("提示：若发现两人实为同一人，可直接改成同一名字（如均填 A），程序会自动编号为 A1 / A2 并在 Word 生成对照表。")
+
+        for _raw, _v in vars_map:
+            _v.trace_add("write", _update_dup_hint)
+        _update_dup_hint()
+
+        def do_apply(_e=None) -> None:
+            mapping = {raw: (v.get().strip() or raw) for raw, v in vars_map}
+            total = rec.apply_speaker_renames(mapping)
             last_recent["key"] = None
             hint_lbl.configure(fg=SUCCESS)
-            hint_var.set(f"说话人名称已更新（共替换 {total} 条发言记录）。")
+            hint_var.set(f"说话人名称已更新（共更新 {total} 条发言记录；后续新发言将自动沿用）。")
             dlg.destroy()
+            if for_summary and on_complete is not None:
+                on_complete()
 
-        bar = tk.Frame(body, bg=BG_CARD)
-        bar.pack(fill=tk.X, pady=(12, 0))
-        ttk.Button(bar, text="保存并更新", style="Primary.TButton", command=do_apply).pack(side=tk.RIGHT)
-        ttk.Button(bar, text="取消", command=dlg.destroy).pack(side=tk.RIGHT, padx=(0, 8))
+        def do_skip(_e=None) -> None:
+            dlg.destroy()
+            if for_summary and on_complete is not None:
+                on_complete()
+
+        dlg.bind("<Escape>", lambda _e: dlg.destroy())
+
+        if for_summary:
+            # 结束并总结弹窗：右下角仅放「确定并生成」与「跳过，直接生成」（默认按钮）
+            skip_btn = ttk.Button(bar, text="跳过，直接生成", style="Primary.TButton", command=do_skip)
+            skip_btn.pack(side=tk.RIGHT)
+            confirm_gen_btn = ttk.Button(bar, text="确定并生成", style="Accent.TButton", command=do_apply)
+            confirm_gen_btn.pack(side=tk.RIGHT, padx=(0, 8))
+            dlg.bind("<Return>", do_skip)
+            dlg.after_idle(_sync_rename_layout)
+            skip_btn.focus_set()
+        else:
+            # 主动点击「说话人改名」弹窗：右下角仅放「取消」与「确认」
+            confirm_btn = ttk.Button(bar, text="确认", style="Primary.TButton", command=do_apply)
+            confirm_btn.pack(side=tk.RIGHT)
+            cancel_btn = ttk.Button(bar, text="取消", command=dlg.destroy)
+            cancel_btn.pack(side=tk.RIGHT, padx=(0, 8))
+            dlg.bind("<Return>", do_apply)
+            dlg.after_idle(_sync_rename_layout)
+            if first_entry is not None:
+                first_entry.focus_set()
+
+    def on_rename_speakers() -> None:
+        open_rename_speakers_dialog(for_summary=False)
 
     stealth_chk.configure(command=on_stealth_toggle)
     topmost_chk.configure(command=on_topmost_toggle)
@@ -1935,9 +2581,11 @@ def run_ui(
             hint_var.set(f"复制失败：{exc}")
 
     start_btn.configure(command=on_start_click)
+    stop_only_btn.configure(command=on_stop_only_click)
     end_btn.configure(command=on_end_click)
     open_btn.configure(command=lambda: open_folder(state.summary_docx or state.session_dir))
     mute_chk.configure(command=on_mute_toggle)
+    auto_mute_chk.configure(command=on_auto_mute_toggle)
     nudge_btn.configure(command=on_nudge_click)
     copy_btn.configure(command=on_copy_transcript)
 
@@ -2007,8 +2655,10 @@ def run_ui(
         if st in ("running", "starting", "stopping"):
             start_btn.configure(state=tk.DISABLED, text="会议进行中…")
             if busy["ending"]:
-                end_btn.configure(state=tk.DISABLED, text="正在结束并总结…")
+                stop_only_btn.configure(state=tk.DISABLED)
+                end_btn.configure(state=tk.DISABLED, text="正在结束…")
             else:
+                stop_only_btn.configure(state=tk.NORMAL, text="■ 仅结束会议")
                 end_btn.configure(state=tk.NORMAL, text="■ 结束会议并总结")
             rb_online.configure(state=tk.DISABLED)
             rb_offline.configure(state=tk.DISABLED)
@@ -2019,10 +2669,17 @@ def run_ui(
                 route_var.set(str(snap["audio_route_note"]))
         else:
             start_btn.configure(state=tk.DISABLED if busy["ending"] else tk.NORMAL, text="▶ 开始会议")
+            stop_only_btn.configure(state=tk.DISABLED, text="■ 仅结束会议")
             if busy["ending"]:
-                end_btn.configure(state=tk.DISABLED, text="正在结束并总结…")
+                end_btn.configure(state=tk.DISABLED, text="正在生成 Word 总结…")
+            elif controller.recorder is None:
+                end_btn.configure(state=tk.DISABLED, text="■ 结束会议并总结")
             else:
-                end_btn.configure(state=tk.NORMAL if controller.recorder is not None else tk.DISABLED, text="■ 结束会议并总结")
+                has_docx_now = bool(snap.get("summary_docx"))
+                end_btn.configure(
+                    state=tk.NORMAL,
+                    text="重新生成 Word 总结" if has_docx_now else "生成本场 Word 总结",
+                )
             rb_online.configure(state=tk.DISABLED if busy["ending"] else tk.NORMAL)
             rb_offline.configure(state=tk.DISABLED if busy["ending"] else tk.NORMAL)
             conn_var.set("等待开始" if st == "idle" else STATUS_CN.get(st, st))
@@ -2030,18 +2687,23 @@ def run_ui(
             if st == "idle" and controller.recorder is None:
                 uptime_var.set("时长 00:00")
 
-        # 禁言与唤醒显示同步（F9 或语音口令可能改了状态）
+        # 禁言、发言按钮与自动静默显示同步（F9 或语音口令可能改了状态）
         if bool(snap.get("hard_muted")) != bool(hard_mute_var.get()):
             hard_mute_var.set(bool(snap.get("hard_muted")))
+        if bool(snap.get("auto_mute_after_reply", True)) != bool(auto_mute_var.get()):
+            auto_mute_var.set(bool(snap.get("auto_mute_after_reply", True)))
         if snap.get("hard_muted"):
-            wake_badge_var.set(f"{name}已禁言（只听不说，喊唤醒词不唤醒）")
+            wake_badge_var.set("● 已禁言（仅记录）")
             wake_badge.configure(bg=DANGER_BG, fg=DANGER)
+            nudge_btn.configure(text=f"让{name}发言 / 回答", style="Primary.TButton")
         elif snap.get("allow_speak"):
-            wake_badge_var.set(f"{name}对话中 · 说「{name}你暂停发言」暂停")
+            wake_badge_var.set("● 发言中 · 人类优先让路")
             wake_badge.configure(bg=SUCCESS_BG, fg=SUCCESS)
+            nudge_btn.configure(text=f"停止{name}发言（仅记录）", style="Danger.TButton")
         else:
-            wake_badge_var.set(f"待唤醒旁听 · 喊「{name}{name}」唤醒回答")
+            wake_badge_var.set("● 静默记录中")
             wake_badge.configure(bg=INFO_BG, fg="#1D4ED8")
+            nudge_btn.configure(text=f"让{name}发言 / 回答", style="Primary.TButton")
 
         wake_ev = str(snap.get("last_wake_event") or "")
         if wake_ev and wake_ev != last_wake_shown["val"]:

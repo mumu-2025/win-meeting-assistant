@@ -100,6 +100,10 @@ class AudioEngine:
     def stop_playback(self) -> None:
         raise NotImplementedError
 
+    @property
+    def is_playing(self) -> bool:
+        return False
+
     def close(self) -> None:
         raise NotImplementedError
 
@@ -189,6 +193,7 @@ class MockAudioEngine(AudioEngine):
         self._thread: threading.Thread | None = None
         self._loop_gate_until = 0.0
         self._play_rms = 0.0
+        self._play_gen = 0
         self._play_lock = threading.Lock()
         self._next_mic: np.ndarray | None = None
 
@@ -254,8 +259,16 @@ class MockAudioEngine(AudioEngine):
                 time.monotonic() + dur + LOOPBACK_GATE_TAIL_SEC,
             )
 
+    @property
+    def is_playing(self) -> bool:
+        with self._play_lock:
+            return time.monotonic() < self._loop_gate_until
+
     def stop_playback(self) -> None:
-        pass
+        with self._play_lock:
+            self._play_gen += 1
+            self._loop_gate_until = 0.0
+            self._play_rms = 0.0
 
     def close(self) -> None:
         self._stopped = True
@@ -317,6 +330,9 @@ class WindowsAudioEngine(AudioEngine):
         self._mic_q: queue.Queue[bytes] = queue.Queue(maxsize=30)
         self._loop_q: queue.Queue[bytes] = queue.Queue(maxsize=30)
         self._bridge_ai_q: queue.Queue[np.ndarray] = queue.Queue(maxsize=60)
+        self._play_q: queue.Queue[tuple[int, bytes, float, float]] = queue.Queue(maxsize=400)
+        self._play_gen: int = 0
+        self._writing_audio: bool = False
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
         self._mic_rate = TARGET_IN_RATE
@@ -409,9 +425,11 @@ class WindowsAudioEngine(AudioEngine):
         self._stop.clear()
         t_mic = threading.Thread(target=self._mic_capture_loop, daemon=True, name="mic-capture")
         t_mix = threading.Thread(target=self._mix_loop, daemon=True, name="audio-mix")
+        t_play = threading.Thread(target=self._playback_loop, daemon=True, name="audio-playback")
         t_mic.start()
         t_mix.start()
-        self._threads.extend([t_mic, t_mix])
+        t_play.start()
+        self._threads.extend([t_mic, t_mix, t_play])
         if self._loop_stream is not None:
             t_loop = threading.Thread(target=self._loop_capture_loop, daemon=True, name="loop-capture")
             t_loop.start()
@@ -607,6 +625,40 @@ class WindowsAudioEngine(AudioEngine):
         except queue.Empty:
             return None
 
+    @property
+    def is_playing(self) -> bool:
+        play_q = getattr(self, "_play_q", None)
+        with self._play_lock:
+            has_q = (play_q is not None) and (not play_q.empty())
+            writing = bool(getattr(self, "_writing_audio", False))
+            gated = time.monotonic() < self._loop_gate_until
+            return has_q or writing or gated
+
+    def _playback_loop(self) -> None:
+        """独立单线程串行播放 AI 语音，避免阻塞 WebSocket 读循环导致卡顿/断连。"""
+        play_q = getattr(self, "_play_q", None)
+        if play_q is None:
+            return
+        while not self._stop.is_set():
+            try:
+                item_gen, data, _dur, rms = play_q.get(timeout=0.05)
+            except queue.Empty:
+                continue
+            with self._play_lock:
+                cur_gen = int(getattr(self, "_play_gen", 0))
+                out_s = self._out_stream
+                if item_gen != cur_gen or out_s is None or self._closed:
+                    continue
+                self._writing_audio = True
+                self._play_rms = max(rms, self._play_rms * 0.5)
+            try:
+                out_s.write(data)
+            except Exception:
+                pass
+            finally:
+                with self._play_lock:
+                    self._writing_audio = False
+
     def play_pcm24k(self, pcm16: bytes) -> None:
         if not pcm16 or self._closed or self._out_stream is None:
             return
@@ -625,22 +677,58 @@ class WindowsAudioEngine(AudioEngine):
             mono = np.frombuffer(data, dtype=np.int16)
             data = np.column_stack([mono, mono]).reshape(-1).tobytes()
         dur = pcm16_duration_sec(pcm16, TARGET_OUT_RATE)
+        play_q = getattr(self, "_play_q", None)
         with self._play_lock:
             out_s = self._out_stream
             if out_s is None or self._closed:
                 return
             self._play_rms = max(rms, self._play_rms * 0.5)
+            now = time.monotonic()
+            base_t = max(self._loop_gate_until, now)
+            if play_q is not None:
+                self._loop_gate_until = base_t + dur + LOOPBACK_GATE_TAIL_SEC if base_t == now else base_t + dur
+                gen = int(getattr(self, "_play_gen", 0))
+                try:
+                    play_q.put_nowait((gen, data, dur, rms))
+                except queue.Full:
+                    try:
+                        play_q.get_nowait()
+                    except queue.Empty:
+                        pass
+                    try:
+                        play_q.put_nowait((gen, data, dur, rms))
+                    except queue.Full:
+                        pass
+                return
             try:
                 out_s.write(data)
             except Exception:
                 pass
             self._loop_gate_until = max(
                 self._loop_gate_until,
-                time.monotonic() + dur + LOOPBACK_GATE_TAIL_SEC,
+                now + dur + LOOPBACK_GATE_TAIL_SEC,
             )
 
     def stop_playback(self) -> None:
-        pass
+        """毫秒级打断并清空待播 AI 语音队列，防止旧回复与新回复重叠。"""
+        play_q = getattr(self, "_play_q", None)
+        bridge_q = getattr(self, "_bridge_ai_q", None)
+        with self._play_lock:
+            self._play_gen = int(getattr(self, "_play_gen", 0)) + 1
+            self._loop_gate_until = 0.0
+            self._play_rms = 0.0
+        if play_q is not None:
+            while True:
+                try:
+                    play_q.get_nowait()
+                except queue.Empty:
+                    break
+        if bridge_q is not None:
+            while True:
+                try:
+                    bridge_q.get_nowait()
+                except queue.Empty:
+                    break
 
     def close(self) -> None:
         with self._close_lock:
@@ -648,6 +736,7 @@ class WindowsAudioEngine(AudioEngine):
                 return
             self._closed = True
             self._stop.set()
+        self.stop_playback()
 
         # 先在 _play_lock 内摘下输出流，确保 play_pcm24k 不会写入正在关闭的句柄
         with self._play_lock:

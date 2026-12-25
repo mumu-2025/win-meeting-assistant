@@ -40,6 +40,7 @@ class AppState:
     people_note: str = ""
     summary_docx: str | None = None
     hard_muted: bool = False
+    auto_mute_after_reply: bool = True
     connected: bool = False
     connection_detail: str = ""
     last_wake_event: str = ""
@@ -55,6 +56,7 @@ class AppState:
     _speak_event: asyncio.Event | None = field(default=None, repr=False)
     _interrupt_event: asyncio.Event | None = field(default=None, repr=False)
     _nudge_pending: bool = field(default=False, repr=False)
+    last_wake_source: str = ""
 
     def attach_async_events(self) -> None:
         """在 asyncio 事件循环线程中调用一次。"""
@@ -96,6 +98,7 @@ class AppState:
                 "people_note": self.people_note,
                 "summary_docx": self.summary_docx,
                 "hard_muted": self.hard_muted,
+                "auto_mute_after_reply": self.auto_mute_after_reply,
                 "connected": self.connected,
                 "connection_detail": self.connection_detail,
                 "last_wake_event": self.last_wake_event,
@@ -127,7 +130,14 @@ class AppState:
                 self.last_wake_event = "已解除禁言，喊「阿明阿明」可唤醒"
         return self.set_allow_speak(False)
 
-    def wake_assistant(self, reason: str = "听到「阿明阿明」，已唤醒") -> dict[str, Any]:
+    def set_auto_mute_after_reply(self, enabled: bool) -> dict[str, Any]:
+        """设置是否在完成本轮回答后自动恢复静默记录。"""
+        with self._lock:
+            self.auto_mute_after_reply = bool(enabled)
+        self._notify()
+        return self.snapshot()
+
+    def wake_assistant(self, reason: str = "听到「阿明阿明」，已唤醒", *, source: str = "voice") -> dict[str, Any]:
         """语音唤醒：若处于「阿明禁言」状态则忽略。"""
         with self._lock:
             if self.hard_muted:
@@ -135,6 +145,7 @@ class AppState:
                 snap["woken"] = False
                 return snap
             self._nudge_pending = True
+            self.last_wake_source = source
             self.last_wake_event = reason
         snap = self.set_allow_speak(True)
         snap["woken"] = True
@@ -170,14 +181,21 @@ class AppState:
         """打开允许发言开关，并请求阿明立刻接话一次。"""
         with self._lock:
             self._nudge_pending = True
+            self.last_wake_source = "manual"
         return self.set_allow_speak(True)
 
     def consume_nudge(self) -> bool:
+        nudged, _src = self.consume_nudge_with_source()
+        return nudged
+
+    def consume_nudge_with_source(self) -> tuple[bool, str]:
         with self._lock:
             if self._nudge_pending:
                 self._nudge_pending = False
-                return True
-            return False
+                src = self.last_wake_source or "manual"
+                self.last_wake_source = ""
+                return True, src
+            return False, ""
 
     def set_allow_speak(self, allow: bool) -> dict[str, Any]:
         with self._lock:

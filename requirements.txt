@@ -16,3 +16,7 @@ soundfile>=0.12.1
 # keyboard>=0.13.5
 python-docx>=1.1.0
 sherpa-onnx>=1.10.0
+openpyxl>=3.1.0
+python-pptx>=1.0.0
+pymupdf>=1.24.0
+Pillow>=10.0.0

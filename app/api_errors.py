@@ -109,7 +109,13 @@ def classify(exc: BaseException) -> tuple[str, int | None, str]:
         cause = "quota"
     elif has("billing", "payment", "not enabled", "not activated", "has not been used", "disabled", "free tier", "balance"):
         cause = "billing"
-    elif has("receive batching backend response failed", "client inactivity", "session closed due to client inactivity"):
+    elif has(
+        "receive batching backend response failed",
+        "client inactivity",
+        "session closed due to client inactivity",
+        "response_idle_timeout",
+        "no response was generated for",
+    ):
         cause = "server"
     elif has(
         "bad request",

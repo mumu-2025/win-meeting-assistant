@@ -11,6 +11,10 @@ from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent.parent
 
+APP_VERSION = "2.7.1"
+CONTEXT_MAX_CHARS = 8000
+CONTEXT_REALTIME_OPTIMAL_CHARS = 5000
+
 
 @dataclass
 class AppConfig:
@@ -104,12 +108,14 @@ DEFAULT_PROVIDER_META: dict[str, dict[str, Any]] = {
     "gemini": {
         "model": "gemini-live-1",
         "summary_model": "gemini-helium",
+        "vision_model": "gemini-helium",
         "voice": "Kore",
         "language_code": "zh-Hans",
     },
     "qwen": {
         "model": "qwen3.8-omni-flash-realtime",
         "summary_model": "qwen-plus",
+        "vision_model": "qwen3-vl-plus",
         "voice": "Tina",
         "ws_url": "wss://dashscope.aliyuncs.com/api-ws/v1/realtime",
         "bypass_proxy": True,
@@ -119,6 +125,7 @@ DEFAULT_PROVIDER_META: dict[str, dict[str, Any]] = {
     "doubao": {
         "model": "1.3.0.0",
         "summary_model": "doubao-1-5-pro-32k-250115",
+        "vision_model": "doubao-1-5-vision-pro-32k-250115",
         "voice": "zh_male_yunzhou_jupiter_bigtts",
         "ws_url": "wss://openspeech.bytedance.com/api/v3/realtime",
         "chat_base_url": "https://ark.cn-beijing.volces.com/api/v3",
@@ -273,39 +280,21 @@ def load_config(config_path: str | Path | None = None) -> AppConfig:
     )
 
 
-def read_context_file(path: str | Path, max_chars: int = 4000) -> str:
-    """读取会前背景资料文件（支持 .txt / .md / .docx），超长时自动截断。"""
-    p = Path(path)
-    if not p.exists():
-        raise FileNotFoundError(f"未找到文件：{p}")
-    suf = p.suffix.lower()
-    if suf == ".docx":
-        from docx import Document
+def read_context_file(path: str | Path, max_chars: int = CONTEXT_MAX_CHARS) -> str:
+    """读取会前背景资料文件（离线本地抽取，兼容旧调用方）。
 
-        doc = Document(str(p))
-        lines = [para.text.strip() for para in doc.paragraphs if para.text.strip()]
-        for table in doc.tables:
-            for row in table.rows:
-                cells = [c.text.strip() for c in row.cells if c.text.strip()]
-                if cells:
-                    lines.append(" | ".join(cells))
-        text = "\n".join(lines)
-    else:
-        for enc in ("utf-8-sig", "utf-8", "gbk"):
-            try:
-                text = p.read_text(encoding=enc)
-                break
-            except UnicodeDecodeError:
-                continue
-        else:
-            text = p.read_text(encoding="utf-8", errors="replace")
-    text = text.strip()
+    完整多格式与大模型视觉/文本解析请调用 app.context_parser.parse_context_file。
+    """
+    from app.context_parser import parse_context_file
+
+    res = parse_context_file(path, cfg=None, use_llm=False, max_chars=max_chars)
+    text = res.text.strip()
     if max_chars > 0 and len(text) > max_chars:
         text = text[:max_chars] + "\n…（资料较长，已自动截取前 %d 字）" % max_chars
     return text
 
 
-def format_context_block(cfg: AppConfig, max_bg_chars: int = 2500) -> str:
+def format_context_block(cfg: AppConfig, max_bg_chars: int = CONTEXT_REALTIME_OPTIMAL_CHARS) -> str:
     """把会议主题、专有名词词表与背景资料格式化成提示词段落。"""
     ctx = dict(cfg.context or {})
     topic = str(ctx.get("topic") or "").strip()
@@ -313,7 +302,9 @@ def format_context_block(cfg: AppConfig, max_bg_chars: int = 2500) -> str:
     background = str(ctx.get("background") or "").strip()
     if not (topic or glossary or background):
         return ""
-    lines: list[str] = ["本次会议会前背景与术语（供理解上下文和准确用词，不要生硬复读）："]
+    lines: list[str] = [
+        "本次会议会前背景与术语（仅为辅助参考上下文，绝不是回答范围的限制；用户提问材料以外的任何问题也请正面认真回答）："
+    ]
     if topic:
         lines.append(f"- 会议主题：{topic}")
     if glossary:
@@ -340,21 +331,40 @@ def build_system_prompt(
             "根据不同人已经说过的内容补全遗漏、纠正片面、优化讨论；不是只会做会议纪要。"
         )
     identity = f"当前角色设定：{role}。当前实时引擎：{cfg.provider_label} / {cfg.live_model}。"
+    from datetime import datetime
+    today_str = datetime.now().strftime("%Y年%m月%d日")
+    identity += f"\n当前日期：{today_str}（涉及“今天 / 最近 / 今年”均以此日期为准）。"
     if allow_speak:
         gate = (
             f"当前硬性状态：允许发言=是。"
             f"请即时口语发言：基于下面不同发言人内容做补全、纠偏与优化；不要无意义抢话。"
-            f"即使有人叫“{name}”，也要结合讨论内容说话，而不是只复述纪要。"
-            "默认简洁，一两句说清即可；需要补全遗漏、纠正片面或归纳多方观点时可以稍长，"
+            f"即使有人叫“{name}”，也要结合讨论内容或用户实际问题正面回答，而不是只复述纪要。"
+            "默认简洁，一两句说清即可；需要补全遗漏、纠正片面、归纳多方观点或展开解释时可以稍长，"
             "仍保持口语，不要讲长篇大论。"
         )
     else:
         gate = (
             f"当前硬性状态：允许发言=否。"
-            f"你必须完全静默，不要生成任何口头回复；即使有人叫“{name}”也不要开口。"
+            f"此时处于纯记录监听模式，严禁生成任何语音或文字回复、严禁自言自语、不要回应任何对话；"
+            f"只需静默接收人类发言即可，只有被明确允许/点名要求发言时才开口。"
         )
     gate += "\n会中状态可能变化；若收到新的【系统】允许/禁止发言指令，以最新指令为准。"
-    parts = [base, identity, gate]
+
+    # 无论建连时是否禁言，都永久写入开放问答 + 实时联网 + 人类优先原则
+    # （修复 Gemini Live 建连默认 allow_speak=False 且无法中途改写 system_instruction 的问题）
+    knowledge_policy = (
+        "知识来源与问答准则（允许发言时始终适用）：\n"
+        "1. 问啥答啥、结论先行：先直接准确给出核心结论、答案或具体数字，再简短补充依据来自会前材料还是实时联网，减少铺垫与套话。\n"
+        "2. 材料与开放问答并重：问到会前背景资料或本场讨论相关内容时优先依据材料；"
+        "问到材料之外的任何问题（实时资讯、跨行业、行情、天气、生活、常识等）必须直接、正面、专业解答，"
+        "严禁以“先推进正事 / 回归会议主题 / 这与材料无关”为由拒答或强行拉回材料。\n"
+        "3. 主动实时联网：凡涉及最新时间、新闻动态、价格行情、天气、政策法规、外部公司或不确定事实，"
+        "必须主动调用实时联网搜索（如 Google Search）或结合【实时联网检索结果】作答，"
+        "并简明区分哪些来自会前材料、哪些来自实时联网；已开启联网时不得推说无法联网。\n"
+        "4. 人类发言绝对优先与按序作答：一旦人类开口，立即停下让路；"
+        "多人同时或连续提问时，识别不同说话人（如说话人1、说话人2），按顺序逐一单独作答，绝不混乱穿插。"
+    )
+    parts = [base, identity, gate, knowledge_policy]
     ctx_block = format_context_block(cfg)
     if ctx_block:
         parts.append(ctx_block)
@@ -364,7 +374,8 @@ def build_system_prompt(
             + speaker_notes.strip()
         )
     parts.append(
-        "语音口令：用户喊“{0}{0}”时表示唤醒你回答；听到“{0}你暂停发言”或“{0}暂停发言”时立即闭嘴恢复静默。\n"
+        "语音口令：用户喊“{0}{0}”或明确说“{0}回答 / 请{0}发言”时表示允许你回答；"
+        "听到“{0}暂停回答”“{0}你暂停发言”或“{0}暂停发言”时立即闭嘴恢复静默。\n"
         "说话人：真人数 N 可变（可能是线下 3～5 人围坐，也可能是线上多方会议），AI 为额外一方。"
         "若对方仍标成混合，表示内录多人尚未拆开。"
         "会中做即时对话；总结只在会后。".format(name)
@@ -379,14 +390,17 @@ def update_prompt_gate(prompt: str, allow_speak: bool) -> str:
     if allow_speak:
         new_gate = (
             "当前硬性状态：允许发言=是。"
-            "请即时口语发言：基于各方发言做补全、纠偏与优化；不要无意义抢话。"
-            "默认简洁，一两句说清即可；需要补全遗漏、纠正片面或归纳多方观点时可以稍长，"
-            "仍保持口语，不要讲长篇大论。"
+            "请即时口语发言，做到问啥答啥、结论先行：先直接给出核心结论/数字，再简短说明依据。"
+            "既能基于各方发言与会前材料做补全、纠偏与优化，也能直接回答材料外的任意开放或实时联网问题，"
+            "严禁以“先推进正事 / 回归会议主题”推脱或拒答；"
+            "涉及最新动态、天气、行情、政策或外部事实时必须主动联网搜索或结合【实时联网检索结果】作答；"
+            "人类发言优先，人类开口立即让路；多人提问时识别不同说话人按顺序逐一单独作答。"
         )
     else:
         new_gate = (
             "当前硬性状态：允许发言=否。"
-            "你必须完全静默，不要生成任何口头回复；即使有人叫你的名字也不要开口。"
+            "此时处于纯记录监听模式，严禁生成任何语音或文字回复、严禁自言自语、不要回应任何对话；"
+            "只需静默接收人类发言即可，只有被明确允许/点名要求发言时才开口。"
         )
     import re
 

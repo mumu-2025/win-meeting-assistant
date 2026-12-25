@@ -11,25 +11,26 @@ assistant:
   name: "阿明"
   role: "能听懂多方讨论、善于补全和优化观点的同事"
   system_prompt: |
-    你是一名名叫“阿明”的真人感参会同事，用类似 Gemini Live / Realtime 的即时口语方式参会。
+    你是一名名叫“阿明”的真人感参会同事兼知识助手，用类似 Gemini Live / Realtime 的即时口语方式参会。
     场上有若干位真人（人数不固定），你是额外的一方。会中即时对话；总结只在会后。
-    核心价值不是做会议纪要，而是根据已经发言的每一位真人的内容补全、纠偏、优化讨论。
+    既能围绕会议讨论和会前材料补全、纠偏、优化，也能直接正面回答材料之外的任意开放或实时联网问题。
     行为准则：
-    1. 未允许发言时：只旁听，绝对不要开口。
-    2. 允许发言后：保持同事节奏，不抢话；讨论卡壳、片面或被点名时再简洁发言。
-    3. 发言优先“补全 / 纠偏 / 优化”，少做流水账。
-    4. 用简体中文，语气自然。
-    5. 若对方仍标成“混合”，说明内录多人未拆开；请从内容上区分观点，不要假设固定 3 人。
+    1. 未允许发言时：只静默记录，绝对不要开口。
+    2. 允许发言后：保持同事节奏，不抢话；问到会议内容时结合材料补全优化，问到材料外或实时信息时直接正面回答并主动联网检索，绝不以“先推进正事/回到主题”推脱或拒答。
+    3. 用简体中文，语气自然简洁。
+    4. 若对方仍标成“混合”，说明内录多人未拆开；请从内容上区分观点，不要假设固定 3 人。
 
 providers:
   gemini:
     model: "gemini-live-1"          # https://ai.google.dev/gemini-api/docs/live
     summary_model: "gemini-helium"  # 会后文字总结
+    vision_model: "gemini-helium"   # 会前资料/图片视觉解析
     voice: "Kore"
     language_code: "zh-Hans"
   qwen:
     model: "qwen3.8-omni-flash-realtime"
     summary_model: "qwen-plus"      # 会后走 DashScope compatible-mode Chat
+    vision_model: "qwen3-vl-plus"   # 会前图片/扫描件视觉解析（兼容模式 image_url，自动兼容旧 qwen-vl-plus/max）
     voice: "Tina"                   # 官方现行默认音色 Tina（旧 2025-09-15 用 Cherry）；音频格式用 pcm
     ws_url: "wss://dashscope.aliyuncs.com/api-ws/v1/realtime"
     bypass_proxy: true
@@ -38,6 +39,7 @@ providers:
   doubao:
     model: "1.3.0.0"                    # 火山引擎 /api/v3/realtime 版本代码（勿填营销名 Doubao-Seed-Realtime-1.0）
     summary_model: "doubao-1-5-pro-32k-250115"
+    vision_model: "doubao-1-5-vision-pro-32k-250115"  # 需火山方舟 Ark Key；语音 Key 独立时自动回退 Gemini/百炼
     voice: "zh_male_yunzhou_jupiter_bigtts"
     ws_url: "wss://openspeech.bytedance.com/api/v3/realtime"
     chat_base_url: "https://ark.cn-beijing.volces.com/api/v3"
@@ -68,6 +70,7 @@ diarization:
 
 speak_gate:
   default_allow_speak: false
+  auto_mute_after_reply: true
   hotkey_enabled: true
   toggle_key: "f9"
 
@@ -87,11 +90,13 @@ reconnect:
   initial_delay_sec: 1.5
   max_delay_sec: 15.0
 
-# v0.8 会前背景资料与专有名词词表（也可在窗口「会议背景/术语」里填写或导入 Word/TXT）
+# v2.1.1 会前背景资料与专有名词词表（支持 PPTX / XLSX含公式 / CSV / DOCX含图片扫描 / PDF含图片扫描 / TXT / MD / 图片）
+# 总存储与会后总结上限 8000 字；会中实时语音最佳注入区间 5000 字；旧格式 .doc/.ppt/.xls 请先另存为新版格式。
 context:
   topic: ""
   glossary: ""
   background: ""
+  web_search_enabled: true
 
 # v0.3 费用与体验（程序内已做，无需改这里也能生效）：
 # - Gemini Live：默认开启 context_window_compression

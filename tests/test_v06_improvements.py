@@ -83,14 +83,22 @@ def test_gemini_recv_async_generator_regression():
         assert any(done and "阿明阿明" in t for t, done in in_tx), in_tx
         assert any(done and "我听到了" in t and not sup for t, done, sup in out_tx), out_tx
 
-        # Muted mode: audio must be dropped AND send_realtime_input must NOT be called
+        # Muted mode (v2.4.1): audio dropped, NO output transcript emitted, input transcription still recorded
         st.set_allow_speak(False)
         audio_out.clear()
+        in_tx.clear()
         out_tx.clear()
         stop_flag["v"] = False
-        await p._recv(FakeSession(), on_audio, on_in, on_out, lambda: stop_flag["v"])
+
+        def on_in_muted(text: str, done: bool):
+            in_tx.append((text, done))
+            if done:
+                stop_flag["v"] = True
+
+        await p._recv(FakeSession(), on_audio, on_in_muted, on_out, lambda: stop_flag["v"])
         assert audio_out == [], "audio should be dropped when muted"
-        assert any(done and sup for _t, done, sup in out_tx), out_tx
+        assert out_tx == [], f"v2.4.1 muted mode must not emit output transcript: {out_tx}"
+        assert any(done and "阿明阿明" in t for t, done in in_tx), in_tx
 
     asyncio.run(run())
 

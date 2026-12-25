@@ -105,7 +105,7 @@ def test_separate_folders_and_start_next_meeting():
             folder_b = Path(snap_b["session_dir"])
             assert folder_a != folder_b, (folder_a, folder_b)
             assert snap_b["previous_session_dir"] == str(folder_a)
-            assert (folder_a / "会后总结.docx").exists(), "previous meeting Word summary was not archived in Folder A"
+            assert list(folder_a.glob("*会后总结.docx")), "previous meeting Word summary was not archived in Folder A"
             assert (folder_a / "summary.md").exists()
 
             assert ctrl.recorder is not None
