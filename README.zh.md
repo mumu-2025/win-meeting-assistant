@@ -4,6 +4,8 @@
 
 版本：v2.7.1（2026-12-25） · 仅支持 Windows · [English version](README.en.md) · [首页 / Home](README.md)
 
+macOS 版：[mac-meeting-assistant](https://github.com/mumu-2025/mac-meeting-assistant)。**Windows 版真机测试非常顺利。Mac 版暂未真机测试。** / macOS edition: [mac-meeting-assistant](https://github.com/mumu-2025/mac-meeting-assistant). **The Windows edition tested very well on a real machine. The Mac edition has not yet been tested on a real Mac.**
+
 ![阿明主界面 v2.7.1](screenshots/main-window.png)
 
 阿明 v2.7.1 的 Windows 主界面：选择模型、开始会议、控制阿明发言、查看最近发言。当前为阿里云百炼 Qwen（国内），状态已保存。图中 API Key 已遮住。
@@ -127,6 +129,7 @@ API 按用量计费，和网页版会员不是一回事。
 
 ## 验证情况与使用说明
 
+- **Windows 版真机测试非常顺利。**
 - **已验证**：作者已把本版的 3 个 API 模型全部跑通：**Google Gemini Live**、**阿里云百炼 Qwen**、**字节跳动 豆包 Realtime**。
 - **仍需在真实会议中确认**：真实多人会议中说话人区分和人数估计的准确度；线上会议里对方能否听到阿明。
 - 说话人区分是自动估计，声音相近、多人同时说话、音质差或外放串音时可能不准。

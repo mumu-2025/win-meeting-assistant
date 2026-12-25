@@ -16,6 +16,8 @@
 
 仅支持 Windows。
 
+macOS 版 / macOS edition：[mac-meeting-assistant](https://github.com/mumu-2025/mac-meeting-assistant)。**Windows 版真机测试非常顺利。Mac 版暂未真机测试。** / The Windows edition tested very well on a real machine. The Mac edition has not yet been tested on a real Mac.
+
 ![阿明主界面 v2.7.1 / Main window v2.7.1](screenshots/main-window.png)
 
 阿明 v2.7.1 的 Windows 主界面，当前模型平台为阿里云百炼 Qwen（国内），状态为已保存。API Key 已遮住。 / A-Ming v2.7.1 main window on Windows, with Alibaba Cloud Qwen selected and the settings saved. The API key is masked.
@@ -42,9 +44,9 @@
 
 ## 验证情况 / Verification
 
-作者已把本版的 3 个 API 模型（Gemini Live、阿里云百炼 Qwen、字节跳动豆包 Realtime）全部跑通。真实多人会议中的说话人区分和人数估计是否准确，以及线上会议里对方能否听到阿明，仍需在真实会议中确认。
+**Windows 版真机测试非常顺利。** 作者已把本版的 3 个 API 模型（Gemini Live、阿里云百炼 Qwen、字节跳动豆包 Realtime）全部跑通。真实多人会议中的说话人区分和人数估计是否准确，以及线上会议里对方能否听到阿明，仍需在真实会议中确认。
 
-The author has successfully run all three API models in this version: Gemini Live, Alibaba Cloud Qwen, and ByteDance Doubao Realtime. How accurate speaker separation and the participant count are in a real multi-person meeting, and whether remote participants can hear A-Ming, still need to be confirmed in real meetings.
+**The Windows edition tested very well on a real machine.** The author has successfully run all three API models in this version: Gemini Live, Alibaba Cloud Qwen, and ByteDance Doubao Realtime. How accurate speaker separation and the participant count are in a real multi-person meeting, and whether remote participants can hear A-Ming, still need to be confirmed in real meetings.
 
 ---
 
@@ -63,5 +65,7 @@ The author has successfully run all three API models in this version: Gemini Liv
 - 🧩 **5 summary templates**: general, project weekly / standup, business negotiation / client meeting, design review / brainstorming, and interview / candidate evaluation.
 - 🗂️ **History library**: each meeting in its own folder, full-text search across meetings, and Word regeneration with the current template.
 - 🔌 **3 realtime voice models**: Google Gemini Live (default), Alibaba Cloud Qwen, and ByteDance Doubao Realtime, **all run successfully by the author**.
+
+macOS edition: [mac-meeting-assistant](https://github.com/mumu-2025/mac-meeting-assistant). **The Windows edition tested very well on a real machine. The Mac edition has not yet been tested on a real Mac.**
 
 Windows only. Full description: [README.en.md](README.en.md) · 中文说明：[README.zh.md](README.zh.md)

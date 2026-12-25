@@ -4,6 +4,8 @@
 
 Version: v2.7.1 (2026-12-25) · Windows only · [中文版](README.zh.md) · [Home / 首页](README.md)
 
+macOS edition: [mac-meeting-assistant](https://github.com/mumu-2025/mac-meeting-assistant). **The Windows edition tested very well on a real machine. The Mac edition has not yet been tested on a real Mac.** / macOS 版：[mac-meeting-assistant](https://github.com/mumu-2025/mac-meeting-assistant)。**Windows 版真机测试非常顺利。Mac 版暂未真机测试。**
+
 ![Main window v2.7.1](screenshots/main-window.png)
 
 A-Ming v2.7.1 main window on Windows: choose a model, start the meeting, control when A-Ming speaks, and follow the latest lines. Alibaba Cloud Qwen is selected and the settings are saved. The API key is masked.
@@ -127,6 +129,7 @@ If the API cannot be used, the window explains why in Chinese, for example: no k
 
 ## Verification and notes
 
+- **The Windows edition tested very well on a real machine.**
 - **Verified**: the author has successfully run all three API models in this version: **Google Gemini Live**, **Alibaba Cloud Qwen**, and **ByteDance Doubao Realtime**.
 - **Still to confirm in real meetings**: how accurate speaker separation and the participant count are in a real multi-person meeting, and whether remote participants in an online meeting can hear A-Ming.
 - Speaker separation is an automatic estimate. Similar voices, people talking at once, poor audio, or speakerphone leakage can make it wrong.
